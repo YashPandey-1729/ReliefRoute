@@ -14,11 +14,11 @@ python -m venv .venv
 
 On macOS or Linux, use `.venv/bin/python` in place of `.\.venv\Scripts\python.exe`. Open [the local app](http://127.0.0.1:8501).
 
-- **Try the interface** by choosing **Built-in sample**. It uses a synthetic aerial image and reference road mask, so you can try routing without model weights.
-- **Run predictions on your own images** with a model selection report and its matching PyTorch checkpoint. The app looks for `artifacts/road-model-selection.json` and loads the weights at `winner.checkpoint`. Relative checkpoint paths resolve from the report’s directory. If you copy a report that contains an absolute path from another machine, update `winner.checkpoint` to point to the local weights. The training commands below generate both files.
-- **Configure inference** with `AGAMOTTO_SELECTION` to use another report and `AGAMOTTO_DEVICE` to select `auto`, `cpu`, or `cuda`. Restart Streamlit after replacing a report or checkpoint at the same path. With the dependencies and weights installed locally, inference works offline.
+- **Run the trained model** by choosing **Upload images**, adding a 512 × 512 RGB JPG or PNG tile, and clicking **Extract roads**. A fresh clone includes the selected MobileNetV3-Large checkpoint and its [selection report](models/road/selection.json). Inference works offline once the dependencies are installed and also runs on CPU.
+- **Try the interface** by choosing **Built-in sample**. It uses a synthetic aerial image and reference road mask so you can try routing immediately.
+- **Use your own checkpoint** by generating `artifacts/road-model-selection.json` with the training commands below. The app uses that report when it exists. You can also set `AGAMOTTO_SELECTION` to choose a specific report and `AGAMOTTO_DEVICE` to select `auto`, `cpu`, or `cuda`. Relative `winner.checkpoint` paths resolve from the report’s directory. Restart Streamlit after replacing a report or checkpoint at the same path.
 
-The supplied dataset, selection reports, model weights, and generated analysis files are local artifacts excluded from Git. A fresh clone includes the app and its synthetic sample.
+The supplied dataset and generated training and evaluation files are excluded from Git.
 
 ## Workflows
 

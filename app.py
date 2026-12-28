@@ -28,7 +28,9 @@ from agamotto.demo import (
 from agamotto.flood import decode_flood_mask, flood_overlay, match_flood_masks
 from agamotto.route_view import show_route_planner
 
-DEFAULT_SELECTION = Path(__file__).resolve().parent / "artifacts" / "road-model-selection.json"
+PROJECT_ROOT = Path(__file__).resolve().parent
+DEFAULT_SELECTION = PROJECT_ROOT / "models" / "road" / "selection.json"
+LOCAL_SELECTION = PROJECT_ROOT / "artifacts" / "road-model-selection.json"
 IMAGE_TYPES = ["jpg", "jpeg", "png"]
 
 
@@ -40,7 +42,8 @@ def get_predictor(report_path: Path, device: str):
 
 
 def load_upload_predictor():
-    report_path = Path(os.environ.get("AGAMOTTO_SELECTION", str(DEFAULT_SELECTION))).resolve()
+    default_report = LOCAL_SELECTION if LOCAL_SELECTION.is_file() else DEFAULT_SELECTION
+    report_path = Path(os.environ.get("AGAMOTTO_SELECTION", str(default_report))).resolve()
     try:
         with st.spinner("Loading road extraction model…"):
             return get_predictor(report_path, os.environ.get("AGAMOTTO_DEVICE", "auto"))

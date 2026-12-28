@@ -1,0 +1,13 @@
+{
+  "format_version": 1,
+  "manifest_sha256": "ce8fa30996b15fc232c1b43d7cee553dce3a4786115ff10237b4ae64e04c36e6",
+  "validation_tiles": 85,
+  "winner": {
+    "architecture": "unet_mobilenet_v3_large",
+    "checkpoint": "mobilenet-v3-large.pt",
+    "epoch": 8,
+    "threshold": 0.25,
+    "road_iou": 0.4897209405899048,
+    "road_f1": 0.6423246264457703
+  }
+}
