@@ -1,6 +1,8 @@
-# Agamotto
+# ReliefRoute
 
-Agamotto extracts roads from aerial images and shows how a flood could affect the predicted road network. Upload an image to get a binary road mask, add a flood mask to highlight submerged roads, and pick two points to see whether the remaining roads connect. The Streamlit app also processes folders in one batch and compares aligned before and after photos.
+ReliefRoute is a Streamlit app that extracts roads from aerial imagery for disaster relief planning. Upload an image to get a downloadable road mask, add a flood mask to highlight predicted roads that overlap water, and pick two points to check whether the remaining network connects them. The app also supports batch folder uploads and comparisons of aligned before-and-after images.
+
+Built for Aeroverse’s **Project Agamotto (ML-M1)** challenge.
 
 ## Quick start
 
