@@ -55,11 +55,19 @@ class GapRepairAppTest(unittest.TestCase):
             app.checkbox[0].check().run()
             self.assertFalse(app.exception)
             self.assertIn("1 proposed connection", [caption.value for caption in app.caption])
+            captions = [caption.value for caption in app.caption]
+            self.assertIn("Before gap repair", captions)
+            self.assertIn("After gap repair · Orange marks proposed connections", captions)
+            self.assertEqual(app.selectbox[1].label, "Inspect a proposed connection")
 
             app.get("file_uploader")[1].set_value([("roads_flood.png", encode_mask_png(water), "image/png")])
             app.run()
             self.assertFalse(app.exception)
             self.assertIn("No supported gaps found.", [caption.value for caption in app.caption])
+            self.assertIn(
+                "Flood screening excluded 1 proposal through water or its one-pixel buffer.",
+                [caption.value for caption in app.caption],
+            )
 
             app.get("file_uploader")[1].set_value([("roads_flood.png", incorrect_size, "image/png")])
             app.run()
@@ -67,7 +75,7 @@ class GapRepairAppTest(unittest.TestCase):
             self.assertTrue(app.info)
             self.assertIn("valid matching flood mask", app.info[0].value)
 
-        predictor.predict_image_probabilities.assert_called_once()
+        self.assertEqual(predictor.predict_image_probabilities.call_count, 4)
         exported = [call.args[2] for call in download.call_args_list if call.kwargs.get("file_name") == "roads.png"]
         self.assertGreaterEqual(len(exported), 4)
         self.assertTrue(all(payload == original_png for payload in exported))

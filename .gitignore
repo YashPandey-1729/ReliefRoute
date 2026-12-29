@@ -3,5 +3,6 @@ __pycache__/
 
 # Project Agamotto data and generated local artifacts
 /ML-M1_road_tiles/
+/ML-M1_hidden_test/
 /ML-M1_Data_README.pdf
 /artifacts/

@@ -118,7 +118,7 @@ class NativeSizeAppTest(unittest.TestCase):
             np.testing.assert_array_equal(route_planner.call_args.args[2], matching)
             self.assertIn("No supported gaps found.", [caption.value for caption in app.caption])
 
-        expected_shapes = [(height, width, 3), (512, 512, 3)]
+        expected_shapes = [(height, width, 3), (512, 512, 3)] + [(height, width, 3)] * 3
         calls = predictor.predict_image_probabilities.call_args_list
         self.assertEqual([call.args[0].shape for call in calls], expected_shapes)
 

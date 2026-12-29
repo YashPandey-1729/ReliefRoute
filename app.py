@@ -97,6 +97,7 @@ def clear_results() -> None:
     clear_folder_exports()
     st.session_state.pop("predictions", None)
     st.session_state.pop("gap_repair_inputs", None)
+    st.session_state.pop("gap_repair_evidence", None)
     st.session_state["route-upload-version"] = st.session_state.get("route-upload-version", 0) + 1
     for key in list(st.session_state):
         if key.startswith("route-state:upload:"):
@@ -129,9 +130,27 @@ def predict_uploads(tiles, output_names: list[str]) -> None:
     st.session_state.predictions = (predictions, errors)
 
 
+def highlight_proposed_connections(
+    overlay: np.ndarray, added: np.ndarray, *, radius: int = 2, water: np.ndarray | None = None,
+) -> np.ndarray:
+    """Draw a dark orange stroke with a light outline on the preview."""
+    from scipy.ndimage import binary_dilation
+
+    rows, columns = np.ogrid[-radius:radius + 1, -radius:radius + 1]
+    stroke = binary_dilation(added, structure=rows**2 + columns**2 <= radius**2)
+    outline = binary_dilation(stroke)
+    if water is not None:
+        stroke &= ~water
+        outline &= ~water
+    preview = overlay.copy()
+    preview[outline] = (255, 222, 178)
+    preview[stroke] = (177, 60, 0)
+    return preview
+
+
 def show_gap_repairs(
     image: np.ndarray, mask: np.ndarray, compressed_probabilities: bytes, threshold: float,
-    *, water: np.ndarray | None, has_uploaded_flood_masks: bool,
+    *, tile_index: int, water: np.ndarray | None, has_uploaded_flood_masks: bool,
 ) -> None:
     if has_uploaded_flood_masks and water is None:
         st.info("Gap repair requires a valid matching flood mask for this tile.")
@@ -139,25 +158,136 @@ def show_gap_repairs(
     if water is None:
         st.caption("Upload a flood mask to check proposed connections for water.")
 
-    try:
-        from agamotto.repair import repair_gaps
-    except ImportError:
-        st.error("Install the app dependencies to preview gap repair.")
+    probabilities = np.frombuffer(decompress(compressed_probabilities), dtype=np.float32).reshape(mask.shape)
+    if st.toggle("Compare divider checks", help="Preview the earlier and refined opening-aware repairs side by side."):
+        show_divider_comparison(image, mask, probabilities, threshold, water=water)
         return
 
-    probabilities = np.frombuffer(decompress(compressed_probabilities), dtype=np.float32).reshape(mask.shape)
-    result = repair_gaps(mask, probabilities, water=water, threshold=threshold)
+    from agamotto.repair_extended import repair_evidence, repair_extended
+
+    with st.spinner("Looking for missing road connections…"):
+        cached = st.session_state.get("gap_repair_evidence")
+        if cached is None or cached[0] != tile_index:
+            predictor = load_upload_predictor()
+            if predictor is None:
+                return
+            try:
+                evidence = repair_evidence(image, probabilities, predictor.predict_image_probabilities)
+            except (ValueError, RuntimeError) as exc:
+                st.error(f"Could not check the alternate views. {exc}")
+                return
+            st.session_state.gap_repair_evidence = (tile_index, evidence)
+        else:
+            _, evidence = cached
+        result = repair_extended(mask, probabilities, image, evidence=evidence, water=water, threshold=threshold)
+
+        if water is not None:
+            from scipy.ndimage import maximum_filter
+
+            unmasked = repair_extended(mask, probabilities, image, evidence=evidence, threshold=threshold)
+            flood_buffer = maximum_filter(water, size=3)
+            blocked = sum(flood_buffer[tuple(np.asarray(bridge.pixels).T)].any() for bridge in unmasked.bridges)
+            if blocked:
+                noun = "proposal" if blocked == 1 else "proposals"
+                st.caption(f"Flood screening excluded {blocked} {noun} through water or its one-pixel buffer.")
     if not result.bridges:
         st.caption("No supported gaps found.")
         return
 
-    overlay = road_overlay(image, mask)
-    overlay[result.added] = (255, 176, 52)
-    segments, preview = st.columns(2)
-    segments.image(BytesIO(encode_mask_png(result.added)), caption="Proposed connections only", width="stretch")
-    preview.image(overlay, caption="Cyan marks predicted roads · Orange marks proposed connections", width="stretch")
+    if water is None:
+        original_overlay = road_overlay(image, mask)
+    else:
+        original_overlay, usable = flood_overlay(image, mask, water)
+        flooded_background = water & ~mask
+        original_overlay[flooded_background] = 0.65 * image[flooded_background] + 0.35 * np.array([62, 139, 224])
+        if usable is not None:
+            st.caption(f"{1 - usable:.1%} of predicted road pixels overlap the flood mask.")
+        st.caption("Blue shows the flood area. Green and red mark predicted roads outside and inside it.")
+
     count = len(result.bridges)
     st.caption(f"{count} proposed {'connection' if count == 1 else 'connections'}")
+    bridges = sorted(result.bridges, key=lambda bridge: (-len(bridge.pixels), bridge.start, bridge.end))
+    selected = st.selectbox(
+        "Inspect a proposed connection", range(count),
+        format_func=lambda index: f"Connection {index + 1} · {len(bridges[index].pixels)} added "
+        f"{'pixel' if len(bridges[index].pixels) == 1 else 'pixels'}",
+        key=f"gap-connection:{tile_index}",
+    )
+    bridge = bridges[selected]
+    crop = tuple(
+        slice(max(0, min(axis) - 22), min(size, max(axis) + 23))
+        for axis, size in zip(zip(bridge.start, bridge.end, *bridge.pixels), mask.shape)
+    )
+    before, after = st.columns(2)
+    before.caption("Before gap repair")
+    before.image(original_overlay[crop], width="stretch")
+    after.caption("After gap repair · Orange marks proposed connections")
+    after.image(
+        highlight_proposed_connections(
+            original_overlay[crop], result.added[crop], radius=1,
+            water=None if water is None else water[crop],
+        ),
+        width="stretch",
+    )
+
+    with st.expander("Full tile before and after"):
+        before, after = st.columns(2)
+        before.image(original_overlay, width="stretch")
+        after.image(highlight_proposed_connections(original_overlay, result.added, water=water), width="stretch")
+
+
+def show_divider_comparison(image, mask, probabilities, threshold, *, water=None) -> None:
+    try:
+        from agamotto.repair_experimental import repair_variant
+    except ImportError:
+        st.error("Install the app dependencies to compare the divider checks.")
+        return
+
+    earlier = repair_variant(mask, probabilities, water=water, threshold=threshold, image=image, variant="guarded-opening")
+    refined = repair_variant(
+        mask, probabilities, water=water, threshold=threshold, image=image, variant="guarded-opening-refined",
+    )
+    kept = set(refined.bridges)
+    blocked = [bridge for bridge in earlier.bridges if bridge not in kept]
+    crop = np.s_[:, :]
+    if blocked:
+        rows, columns = zip(blocked[0].start, blocked[0].end, *blocked[0].pixels)
+        crop = np.s_[max(0, min(rows) - 30):max(rows) + 31, max(0, min(columns) - 30):max(columns) + 31]
+    count = len(blocked)
+    if count:
+        st.success(f"The refined check blocked {count} proposed {'join' if count == 1 else 'joins'}.")
+        st.caption("Orange highlights proposed connections. The previews zoom in on the first blocked join.")
+    else:
+        st.caption("Both checks proposed the same joins. Orange highlights proposed connections.")
+    for column, (title, result) in zip(st.columns(2), (("Earlier opening check", earlier), ("Refined divider check", refined))):
+        overlay = road_overlay(image[crop], mask[crop])
+        column.metric(title, len(result.bridges))
+        column.image(
+            highlight_proposed_connections(
+                overlay, result.added[crop], radius=1 if blocked else 2,
+                water=None if water is None else water[crop],
+            ),
+            width="stretch",
+        )
+
+
+def show_local_divider_demo() -> None:
+    from agamotto.data.catalog import resolve_data_root
+
+    st.title("ReliefRoute divider check")
+    st.caption("Live inference on divider regression example tile_0460.")
+    try:
+        path = resolve_data_root(PROJECT_ROOT / "ML-M1_road_tiles") / "images" / "tile_0460.jpg"
+        image = decode_tile(path.read_bytes())
+    except (OSError, ValueError) as exc:
+        st.error(f"Could not load the local demonstration tile. {exc}")
+        return
+    predictor = load_upload_predictor()
+    if predictor is not None:
+        with st.spinner("Running the trained model and comparing repairs…"):
+            probabilities = predictor.predict_image_probabilities(image)
+            show_divider_comparison(image, probabilities >= predictor.threshold, probabilities, predictor.threshold)
+    st.button("Back to image uploads", on_click=st.query_params.clear)
 
 
 def show_uploads(*, directory: bool = False) -> None:
@@ -250,7 +380,7 @@ def show_uploads(*, directory: bool = False) -> None:
         probability_maps, threshold = st.session_state.gap_repair_inputs
         show_gap_repairs(
             image, roads, probability_maps[index], threshold,
-            water=water, has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
+            tile_index=index, water=water, has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
         )
     if not invalid_flood:
         version = st.session_state.get("route-upload-version", 0)
@@ -333,6 +463,9 @@ def show_before_after() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="Agamotto | Road extraction", layout="wide")
+    if os.environ.get("AGAMOTTO_LOCAL_DEMO") == "1" and st.query_params.get("demo") == "divider":
+        show_local_divider_demo()
+        return
     st.html(
         """
         <style>

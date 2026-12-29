@@ -17,7 +17,9 @@ from .data.catalog import read_pair
 from .data.splits import write_manifest
 from .evaluate_holdout import file_hash, score_tile
 from .inference import load_predictor
-from .repair import Bridge, repair_gaps
+from .repair import Bridge
+from .repair_experimental import VARIANTS, repair_variant
+from .repair_review import apply_rejections, load_rejections
 
 CORRIDOR_RADIUS = 2
 PIXEL_TOLERANCE = 1
@@ -66,7 +68,7 @@ def score_connections(
 
         # Crop tightly so a distant connection through the same network cannot
         # count as evidence for this specific bridge.
-        route_rows, route_cols = line(*start, *end)
+        route_rows, route_cols = np.asarray(bridge.path, dtype=np.intp).T if bridge.path else line(*start, *end)
         radius = CORRIDOR_RADIUS
         row_offset = max(0, int(route_rows.min()) - radius)
         col_offset = max(0, int(route_cols.min()) - radius)
@@ -102,7 +104,7 @@ def score_connections(
                 status, reason = RESTORED, "local_ground_truth_route_confirmed"
 
         scores.append({
-            "start": list(start), "end": list(end), "added_pixels": pixels.tolist(),
+            "start": list(start), "end": list(end), "added_pixels": pixels.tolist(), "method": bridge.method,
             "joins_distinct_predicted_components": joined,
             "labeled_pixel_support": support, "status": status, "reason": reason,
         })
@@ -121,6 +123,8 @@ def evaluate(args: argparse.Namespace) -> dict:
         raise ValueError(f"Choose a fresh output folder; {args.output} already exists")
     manifest_hash = file_hash(args.manifest)
     selection_hash = file_hash(args.selection)
+    rejections_hash = file_hash(args.rejections) if args.rejections else None
+    rejected = load_rejections(args.rejections, manifest_hash)
     selection = json.loads(args.selection.read_text(encoding="utf-8"))
     if selection.get("manifest_sha256") != manifest_hash:
         raise ValueError("The validation manifest does not match the frozen selection report")
@@ -133,11 +137,14 @@ def evaluate(args: argparse.Namespace) -> dict:
     rows = []
     connections: Counter[str] = Counter()
     examples = {}
+    reviewed_joins_removed = 0
     for pair in dataset.pairs:
         image, truth = read_pair(dataset.root, pair)
         probabilities = predictor.predict_probabilities(image)
         original = probabilities >= predictor.threshold
-        result = repair_gaps(original, probabilities, threshold=predictor.threshold)
+        proposed = repair_variant(original, probabilities, threshold=predictor.threshold, variant=args.variant, image=image)
+        result = apply_rejections(proposed, rejected.get(pair.tile_id, set()))
+        reviewed_joins_removed += len(proposed.bridges) - len(result.bridges)
         scores = score_connections(original, result.added, truth, result.bridges)
         for score in scores:
             status = score["status"]
@@ -154,7 +161,8 @@ def evaluate(args: argparse.Namespace) -> dict:
     original_scores = _mean_scores(rows, "original")
     repaired_scores = _mean_scores(rows, "repaired")
     report = {
-        "format_version": 1, "split": "validation", "tiles": len(rows),
+        "format_version": 1, "split": "validation", "tiles": len(rows), "variant": args.variant,
+        "review_rejections_sha256": rejections_hash, "reviewed_joins_removed": reviewed_joins_removed,
         "source_revision": args.source_revision,
         "manifest_sha256": manifest_hash, "selection_sha256": selection_hash,
         "checkpoint_sha256": checkpoint_hash, "architecture": predictor.architecture,
@@ -186,8 +194,9 @@ def evaluate(args: argparse.Namespace) -> dict:
     if (
         file_hash(args.manifest) != manifest_hash or file_hash(args.selection) != selection_hash
         or file_hash(predictor.checkpoint_path) != checkpoint_hash
+        or (args.rejections and file_hash(args.rejections) != rejections_hash)
     ):
-        raise RuntimeError("The manifest, selection report, or checkpoint changed during evaluation")
+        raise RuntimeError("An evaluation input changed during the run")
     args.output.mkdir(parents=True)
     write_manifest(args.output / "metrics.json", report)
     return report
@@ -200,6 +209,8 @@ def main() -> None:
     parser.add_argument("--data-root", type=Path, default=Path("ML-M1_road_tiles"))
     parser.add_argument("--output", type=Path, default=Path("artifacts/gap-repair-validation"))
     parser.add_argument("--source-revision", help="Optional Git revision recorded with the results")
+    parser.add_argument("--variant", choices=VARIANTS, default="baseline")
+    parser.add_argument("--rejections", type=Path, help="Optional manifest-bound file of reviewed joins to exclude")
     args = parser.parse_args()
     try:
         report = evaluate(args)

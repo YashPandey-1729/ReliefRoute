@@ -36,6 +36,8 @@ class Bridge:
     end: Pixel
     pixels: tuple[Pixel, ...]
     mean_probability: float
+    path: tuple[Pixel, ...] = ()
+    method: str = "straight"
 
 
 @dataclass(frozen=True)
