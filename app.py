@@ -29,8 +29,10 @@ from agamotto.demo import (
     sample_pair,
 )
 from agamotto.flood import decode_flood_mask, flood_overlay, match_flood_masks
+from agamotto.image_viewer import zoom_image
 from agamotto.route_view import show_route_planner
 from agamotto.tiling import ImageScale, resolve_image_scale
+from agamotto.workspace import map_legend, road_legend, sample_scene, show_header
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DEFAULT_SELECTION = PROJECT_ROOT / "models" / "road" / "selection.json"
@@ -59,40 +61,46 @@ def load_upload_predictor():
 
 
 def show_preview(
-    tile_name: str, image: np.ndarray, mask: np.ndarray, *, mask_caption: str = "Predicted mask",
+    tile_name: str, image: np.ndarray, mask: np.ndarray, *, reference: bool = False,
     water: np.ndarray | None = None,
 ) -> None:
-    png = encode_mask_png(mask)
-    if water is None:
-        image_col, mask_col, overlay_col = st.columns(3)
-    else:
-        image_col, mask_col, flood_col, overlay_col = st.columns(4)
-        flood_col.image(
-            BytesIO(encode_mask_png(water)), caption="Flood mask · white marks water",
-            width="stretch", output_format="PNG",
-        )
-    image_col.image(image, caption="Aerial image", width="stretch")
-    mask_col.image(BytesIO(png), caption=mask_caption, width="stretch", output_format="PNG")
-    if water is None:
-        overlay_col.image(road_overlay(image, mask), caption="Overlay · cyan marks roads", width="stretch")
-        metric, download = st.columns([2, 1], vertical_alignment="center")
-    else:
-        overlay, usable_fraction = flood_overlay(image, mask, water)
-        overlay_col.image(overlay, caption="Flood overlay", width="stretch")
-        overlay_col.caption("Green = usable roads · Red = submerged roads")
-        metric, usable, download = st.columns([1, 1, 1], vertical_alignment="center")
-        usable.metric(
-            "Usable roads",
-            "N/A" if usable_fraction is None else f"{usable_fraction:.2%}",
-            help="Share of predicted road pixels outside the flood mask. N/A means no roads were predicted.",
-        )
-
-    metric.metric("Road coverage", f"{mask.mean():.2%}")
-    filename = mask_filename(tile_name)
-    download.download_button(
-        f"Download {filename}", png, file_name=filename, mime="image/png",
-        type="primary", on_click="ignore", width="stretch",
-    )
+    with st.container(border=True, key="map-review"):
+        st.subheader("Map review")
+        road_mask = "Reference mask" if reference else "Road mask"
+        layers = ["Road overlay", "Aerial image", road_mask]
+        if water is not None:
+            layers.append("Flood mask")
+        layer = st.radio("Map layer", layers, horizontal=True, key="map-layers")
+        canvas, details = st.columns([1.65, 1], gap="medium")
+        png = encode_mask_png(mask)
+        with canvas:
+            if layer == "Road overlay":
+                overlay = road_overlay(image, mask) if water is None else flood_overlay(image, mask, water)[0]
+                zoom_image(overlay, layer, key="review-overlay")
+                map_legend(*road_legend(water is not None))
+            elif layer == "Aerial image":
+                zoom_image(image, layer, key="review-aerial")
+            else:
+                binary = png if layer == road_mask else encode_mask_png(water)
+                zoom_image(binary, layer, key="review-mask")
+                map_legend(("Road" if layer == road_mask else "Flooded area", "#ffffff"), ("Background", "#000000"))
+        with details:
+            height, width = mask.shape
+            st.markdown("**Image summary**")
+            st.caption(f"{width:,} × {height:,} pixels")
+            st.metric("Road coverage", f"{mask.mean():.2%}", help="Share of all image pixels marked as road.")
+            if water is not None:
+                total = np.count_nonzero(mask)
+                usable = np.count_nonzero(mask & ~water) / total if total else None
+                st.metric("Usable roads", "N/A" if usable is None else f"{usable:.2%}",
+                          help="Share of predicted road pixels outside the supplied flood mask.")
+            filename = mask_filename(tile_name)
+            details.download_button(
+                "Download road mask", png, file_name=filename, mime="image/png",
+                icon=":material/download:", on_click="ignore", width="stretch",
+            )
+            st.caption("Binary PNG of the reference roads." if reference else
+                       "Binary PNG of the original prediction, before gap repair.")
 
 
 def clear_folder_exports() -> None:
@@ -105,6 +113,7 @@ def clear_results() -> None:
     st.session_state.pop("image_scales", None)
     st.session_state.pop("gap_repair_inputs", None)
     st.session_state.pop("gap_repair_evidence", None)
+    st.session_state.pop("gap_repair_preview", None)
     st.session_state["route-upload-version"] = st.session_state.get("route-upload-version", 0) + 1
     for key in list(st.session_state):
         if key.startswith("route-state:upload:"):
@@ -161,10 +170,6 @@ def show_gap_repairs(
         st.caption("Upload a flood mask to check proposed connections for water.")
 
     probabilities = np.frombuffer(decompress(compressed_probabilities), dtype=np.float32).reshape(mask.shape)
-    compare_dividers = st.toggle(
-        "Compare divider checks", help="Show the earlier and refined divider checks alongside the gap repair preview.",
-    )
-
     from agamotto.repair_extended import repair_evidence, repair_extended
 
     with st.spinner("Looking for missing road connections…"):
@@ -182,19 +187,25 @@ def show_gap_repairs(
             st.session_state.gap_repair_evidence = (tile_index, evidence)
         else:
             _, evidence = cached
-        result = repair_extended(mask, probabilities, image, evidence=evidence, water=water, threshold=threshold)
+        preview = st.session_state.get("gap_repair_preview")
+        if preview is not None and preview[0] == tile_index and np.array_equal(preview[1], water):
+            _, _, result, blocked = preview
+        else:
+            result = repair_extended(mask, probabilities, image, evidence=evidence, water=water, threshold=threshold)
+            blocked = 0
+            if water is not None:
+                from scipy.ndimage import maximum_filter
 
-        if water is not None:
-            from scipy.ndimage import maximum_filter
-
-            unmasked = repair_extended(mask, probabilities, image, evidence=evidence, threshold=threshold)
-            flood_buffer = maximum_filter(water, size=3)
-            blocked = sum(flood_buffer[tuple(np.asarray(bridge.pixels).T)].any() for bridge in unmasked.bridges)
-            if blocked:
-                noun = "proposal" if blocked == 1 else "proposals"
-                st.caption(f"Flood screening excluded {blocked} {noun} through water or its one-pixel buffer.")
-    if compare_dividers:
-        show_divider_comparison(image, mask, probabilities, threshold, water=water)
+                unmasked = repair_extended(mask, probabilities, image, evidence=evidence, threshold=threshold)
+                flood_buffer = maximum_filter(water, size=3)
+                blocked = sum(flood_buffer[tuple(np.asarray(bridge.pixels).T)].any() for bridge in unmasked.bridges)
+            st.session_state.gap_repair_preview = (tile_index, water, result, blocked)
+        if blocked:
+            noun = "proposal" if blocked == 1 else "proposals"
+            st.caption(f"Flood screening excluded {blocked} {noun} through water or its one-pixel buffer.")
+    with st.expander("Advanced divider comparison"):
+        if st.toggle("Compare divider checks", help="Compare earlier and refined checks at divided roads."):
+            show_divider_comparison(image, mask, probabilities, threshold, water=water)
     if not result.bridges:
         st.caption("No supported gaps found.")
         return
@@ -225,20 +236,21 @@ def show_gap_repairs(
     )
     before, after = st.columns(2)
     before.caption("Before gap repair")
-    before.image(original_overlay[crop], width="stretch")
+    with before:
+        zoom_image(original_overlay[crop], "Before gap repair", key="repair-before")
     after.caption("After gap repair · Orange marks proposed connections")
-    after.image(
-        highlight_proposed_connections(
-            original_overlay[crop], result.added[crop], radius=1,
-            water=None if water is None else water[crop],
-        ),
-        width="stretch",
-    )
+    with after:
+        zoom_image(highlight_proposed_connections(
+            original_overlay[crop], result.added[crop], radius=1, water=None if water is None else water[crop],
+        ), "After gap repair", key="repair-after")
 
     with st.expander("Full tile before and after"):
         before, after = st.columns(2)
-        before.image(original_overlay, width="stretch")
-        after.image(highlight_proposed_connections(original_overlay, result.added, water=water), width="stretch")
+        with before:
+            zoom_image(original_overlay, "Full tile before repair", key="repair-tile-before")
+        with after:
+            zoom_image(highlight_proposed_connections(original_overlay, result.added, water=water),
+                       "Full tile after repair", key="repair-tile-after")
     return result.added
 
 
@@ -268,13 +280,10 @@ def show_divider_comparison(image, mask, probabilities, threshold, *, water=None
     for column, (title, result) in zip(st.columns(2), (("Earlier opening check", earlier), ("Refined divider check", refined))):
         overlay = road_overlay(image[crop], mask[crop])
         column.metric(title, len(result.bridges))
-        column.image(
-            highlight_proposed_connections(
-                overlay, result.added[crop], radius=1 if blocked else 2,
-                water=None if water is None else water[crop],
-            ),
-            width="stretch",
-        )
+        with column:
+            zoom_image(highlight_proposed_connections(
+                overlay, result.added[crop], radius=1 if blocked else 2, water=None if water is None else water[crop],
+            ), title, key=f"divider-{title}")
 
 
 def show_local_divider_demo() -> None:
@@ -296,8 +305,11 @@ def show_local_divider_demo() -> None:
     st.button("Back to image uploads", on_click=st.query_params.clear)
 
 
-def show_uploads(*, directory: bool = False) -> None:
-    aerial_upload, flood_upload = st.columns(2)
+def upload_controls(directory: bool, *, stacked: bool = False):
+    st.subheader("Process an image folder" if directory else "Add aerial imagery")
+    st.caption("Choose the aerial folder and, if available, its matching flood-mask folder." if directory else
+               "Choose one or more RGB images. Add a flood mask to exclude water when planning a route.")
+    aerial_upload, flood_upload = (st.container(), st.container()) if stacked else st.columns(2)
     multiple = "directory" if directory else True
     aerial_help = "RGB JPG or PNG. " if directory else "RGB JPG or PNG with distinct filename stems. "
     tiles = aerial_upload.file_uploader(
@@ -316,6 +328,25 @@ def show_uploads(*, directory: bool = False) -> None:
               if directory else "White pixels mark water. Match the image dimensions and filename stem, "
               "for example tile_001_flood.png."),
     )
+    flood_upload.caption("Match the image dimensions. Name each mask `<image>_flood.png` and mark water in white.")
+    aerial_upload.caption(f"RGB JPG or PNG · Up to {MAX_IMAGE_SIDE:,} px per side")
+    return tiles, floods
+
+
+def open_sample() -> None:
+    clear_results()
+    st.session_state.workflow = "Built-in sample"
+
+
+def show_uploads(*, directory: bool = False) -> None:
+    show_example = not directory and not st.session_state.get("aerial_tiles")
+    if show_example:
+        inputs, example = st.columns([1.45, 1], gap="medium")
+        panel = inputs.container(border=True, key="panel")
+    else:
+        panel = st.container(border=True, key="panel")
+    with panel:
+        tiles, floods = upload_controls(directory, stacked=show_example)
     tile_names = [tile.name for tile in tiles]
     flood_names = [flood.name for flood in floods]
     if directory:
@@ -334,15 +365,33 @@ def show_uploads(*, directory: bool = False) -> None:
 
     scale = "auto"
     if any(is_large_upload(tile) for tile in tiles):
-        scale = st.radio(
+        scale = panel.radio(
             "Large image scale", list(SCALE_LABELS), format_func=SCALE_LABELS.get, horizontal=True,
             on_change=clear_results,
             help=("Auto checks each image for enlargement. Choose One enlarged tile if the image shows "
                   "the same area as a 512 × 512 tile at higher resolution. Choose Wider area to stitch "
                   "overlapping tiles at the original pixel scale. Images up to 512 × 512 use their original scale."),
         )
-    label = "Process all images" if directory else "Extract roads"
-    if st.button(label, type="primary", disabled=not tiles):
+    for warning in warnings:
+        panel.warning(warning)
+    if tiles:
+        tile_count = len(tiles)
+        status = f"{tile_count} {'image' if tile_count == 1 else 'images'} selected"
+        if floods:
+            status += f" · {len(matches)} of {tile_count} paired with a flood mask"
+        panel.caption(status)
+    with panel.container(horizontal=True):
+        label = "Process all images" if directory else "Extract roads"
+        run = st.button(label, type="primary", disabled=not tiles, icon=":material/play_arrow:")
+        if directory and not tiles:
+            st.button("Try built-in sample", on_click=open_sample, icon=":material/landscape:")
+    if show_example:
+        with example.container(border=True, key="sample-intro"):
+            st.subheader("Explore a sample")
+            zoom_image(sample_scene(), "Floodplain sample", key="intro-sample")
+            st.caption("Inspect this illustrative floodplain, then run the trained model to map its roads.")
+            st.button("Try built-in sample", on_click=open_sample, icon=":material/arrow_forward:", width="stretch")
+    if run:
         predict_uploads(tiles, output_names, scale)
     if not tiles or "predictions" not in st.session_state:
         return
@@ -352,9 +401,6 @@ def show_uploads(*, directory: bool = False) -> None:
         st.error(f"{name}: {error}")
     if not predictions:
         return
-
-    for warning in warnings:
-        st.warning(warning)
 
     flood_errors = {}
     if directory:
@@ -391,20 +437,10 @@ def show_uploads(*, directory: bool = False) -> None:
         st.caption("No matching flood mask. Treating this image as dry.")
     elif not directory and floods and index not in matches:
         st.caption("No flood mask matched this tile.")
-    show_preview(output_names[index], image, roads, water=water)
-    repair_added = None
-    if "gap_repair_inputs" in st.session_state and st.checkbox(
-        "Preview gap repair", help="Show proposed road connections and include them when planning a route.",
-    ):
-        probability_maps, threshold = st.session_state.gap_repair_inputs
-        repair_added = show_gap_repairs(
-            image, roads, probability_maps[index], threshold,
-            tile_index=index, scale=selected_scale, water=water,
-            has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
-        )
-    if not invalid_flood:
-        version = st.session_state.get("route-upload-version", 0)
-        show_route_planner(image, roads, water, key=f"upload:{version}:{index}", repair_added=repair_added)
+    show_prediction(
+        image, roads, output_names[index], index, selected_scale, water=water, invalid_flood=invalid_flood,
+        has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
+    )
 
     if not directory and len(predictions) > 1:
         archive = BytesIO()
@@ -415,6 +451,54 @@ def show_uploads(*, directory: bool = False) -> None:
             "Download all masks", archive.getvalue(), file_name="road_masks.zip",
             mime="application/zip", on_click="ignore",
         )
+
+
+def show_prediction(image, roads, name, index, scale, *, water=None, invalid_flood=False,
+                    has_uploaded_flood_masks=False) -> None:
+    show_preview(name, image, roads, water=water)
+    repair_added = None
+    with st.container(border=True, key="repair-panel"):
+        if st.checkbox("Preview gap repair", help="Include proposed road connections when planning a route."):
+            probability_maps, threshold = st.session_state.gap_repair_inputs
+            repair_added = show_gap_repairs(
+                image, roads, probability_maps[index], threshold, tile_index=index, scale=scale,
+                water=water, has_uploaded_flood_masks=has_uploaded_flood_masks,
+            )
+        else:
+            st.caption("Inspect breaks in the road network and include proposed connections in routing.")
+    with st.container(border=True, key="route-panel"):
+        if invalid_flood:
+            st.info("Replace the mismatched flood mask to enable route planning for this image.")
+        else:
+            version = st.session_state.get("route-upload-version", 0)
+            show_route_planner(image, roads, water, key=f"upload:{version}:{index}", repair_added=repair_added)
+
+
+def show_sample() -> None:
+    st.subheader("Explore a sample")
+    example = st.radio("Example", ["Trained model", "Reference network"], horizontal=True, on_change=clear_results)
+    if example == "Reference network":
+        st.caption("Practice selecting route endpoints on a synthetic image with a known road mask.")
+        image, roads = sample_pair()
+        show_preview("sample.jpg", image, roads, reference=True)
+        with st.container(border=True, key="route-panel"):
+            show_route_planner(image, roads, None, key="sample")
+        return
+
+    st.caption("The trained model analyzes a 512 × 512 crop of the illustrated floodplain above.")
+    image = sample_scene()
+    if "predictions" not in st.session_state:
+        sample = BytesIO()
+        Image.fromarray(image).save(sample, format="PNG")
+        sample.name = "floodplain.png"
+        predict_uploads([sample], [sample.name], "native")
+    if "predictions" in st.session_state:
+        predictions, errors = st.session_state.predictions
+        if errors:
+            st.error(errors[0][1])
+        else:
+            roads = decode_reference_mask(predictions[0])
+            show_prediction(image, roads, "floodplain.png", 0, "native")
 
 
 def clear_road_comparison() -> None:
@@ -445,8 +529,10 @@ def predict_photo_pair(before_photo, after_photo) -> None:
 
 
 def show_before_after() -> None:
-    st.caption(f"Use two aligned {TILE_SIZE} × {TILE_SIZE} RGB photos of the same area and crop.")
-    uploads = st.columns(2)
+    panel = st.container(border=True, key="panel")
+    panel.subheader("Compare two captures")
+    panel.caption(f"Use two aligned {TILE_SIZE} × {TILE_SIZE} RGB photos of the same area and crop.")
+    uploads = panel.columns(2)
     before_photo = uploads[0].file_uploader(
         "Before photo", type=["jpg", "jpeg", "png"], max_upload_size=4,
         key="before_photo", on_change=clear_road_comparison,
@@ -456,20 +542,19 @@ def show_before_after() -> None:
         key="after_photo", on_change=clear_road_comparison,
     )
     pair_ready = before_photo is not None and after_photo is not None
-    if st.button("Compare road masks", type="primary", disabled=not pair_ready):
+    if panel.button("Compare road masks", type="primary", disabled=not pair_ready, icon=":material/compare:"):
         predict_photo_pair(before_photo, after_photo)
     if not pair_ready or "road_comparison" not in st.session_state:
         return
 
     before, after, before_mask, after_mask = st.session_state.road_comparison
     change = compare_road_masks(before_mask, after_mask)
-    before_view, after_view, change_view = st.columns(3)
-    before_view.image(before, caption="Before", width="stretch")
-    after_view.image(after, caption="After", width="stretch")
-    change_view.image(change_overlay(after, change), caption="Road change overlay", width="stretch")
-    before_view.image(encode_mask_png(before_mask), caption="Before road mask", width="stretch", output_format="PNG")
-    after_view.image(encode_mask_png(after_mask), caption="After road mask", width="stretch", output_format="PNG")
-    change_view.caption("Red = roads missing after · Cyan = newly detected roads")
+    review = st.container(border=True, key="map-review")
+    review.subheader("Road changes")
+    map_view, change_view = review.columns([1.65, 1])
+    with map_view:
+        zoom_image(change_overlay(after, change), "Changes over the later image", key="change-overlay")
+        map_legend(("Missing in later image", "#ff3030"), ("Newly detected", "#22e6dd"))
     change_view.metric(
         "Potentially affected roads", "N/A" if change.lost_fraction is None else f"{change.lost_fraction:.2%}",
         help="Share of road pixels detected before that are missing after. N/A means no roads were detected before.",
@@ -479,52 +564,32 @@ def show_before_after() -> None:
         "Download road-loss mask", encode_mask_png(change.lost), file_name=f"{stem}_road_loss.png",
         mime="image/png", on_click="ignore",
     )
+    with review.expander("Compare original images and road masks"):
+        before_view, after_view = st.columns(2)
+        for column, title, photo, mask in ((before_view, "Before", before, before_mask),
+                                            (after_view, "After", after, after_mask)):
+            with column:
+                st.caption(title)
+                zoom_image(photo, f"{title} aerial image", key=f"change-photo-{title}")
+                st.caption(f"{title} road mask")
+                zoom_image(encode_mask_png(mask), f"{title} road mask", key=f"change-mask-{title}")
 
 
 def main() -> None:
-    st.set_page_config(page_title="Agamotto | Road extraction", layout="wide")
+    st.set_page_config(page_title="ReliefRoute | Road mapping", page_icon=":material/route:", layout="wide")
     if os.environ.get("AGAMOTTO_LOCAL_DEMO") == "1" and st.query_params.get("demo") == "divider":
         show_local_divider_demo()
         return
-    st.html(
-        """
-        <style>
-        .block-container { max-width: 1180px; }
-        .agamotto-header {
-            display: grid;
-            gap: 0.65rem;
-            background: linear-gradient(115deg, #0e2931, #174b47);
-            color: #f1faf7;
-            border: 1px solid #3e736c;
-            border-radius: 18px;
-            padding: clamp(20px, 3vw, 34px);
-            margin-bottom: 0.8rem;
-        }
-        .agamotto-header h1 {
-            color: inherit;
-            font-size: clamp(2rem, 5vw, 3rem);
-            margin: 0;
-            padding: 0;
-        }
-        .agamotto-header p { color: #c9e5dc; margin: 0; }
-        .agamotto-name { letter-spacing: 0.12em; font-size: 0.8rem; font-weight: 650; }
-        </style>
-        <header class="agamotto-header">
-            <p class="agamotto-name">AGAMOTTO</p>
-            <h1>Road extraction</h1>
-            <p>Extract road masks and plan routes from aerial images.</p>
-        </header>
-        """
-    )
+    show_header()
+    icons = {"Upload images": "add_photo_alternate", "Upload folders": "folder_open",
+             "Built-in sample": "landscape", "Before / after": "compare"}
     source = st.radio(
         "Image source", ["Upload images", "Upload folders", "Built-in sample", "Before / after"],
-        horizontal=True, on_change=clear_results,
+        horizontal=True, key="workflow", on_change=clear_results, label_visibility="collapsed", width="stretch",
+        format_func=lambda mode: f":material/{icons[mode]}: {mode}",
     )
     if source == "Built-in sample":
-        st.caption("Synthetic aerial tile with an aligned reference mask.")
-        image, roads = sample_pair()
-        show_preview("sample.jpg", image, roads, mask_caption="Binary reference mask")
-        show_route_planner(image, roads, None, key="sample")
+        show_sample()
     elif source == "Before / after":
         show_before_after()
     else:

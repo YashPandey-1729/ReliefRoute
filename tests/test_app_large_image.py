@@ -135,12 +135,12 @@ class NativeSizeAppTest(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertEqual([call.kwargs["scale"] for call in calls[2:]], ["single"] * 3)
 
-    def test_route_thumbnail_maps_browser_clicks_to_the_full_image(self):
+    def test_zoomable_route_preserves_native_detail_and_maps_display_coordinates(self):
         try:
             from agamotto.route_view import _draw_route, _native_point
         except ImportError as exc:
             self.skipTest(f"Install requirements-demo.txt for the route preview test ({exc})")
         preview = _draw_route(np.zeros((800, 1920, 3), dtype=np.uint8), [(1440, 200)], None)
-        self.assertEqual(preview.size, (960, 400))
-        self.assertEqual(preview.getpixel((720, 95)), (23, 51, 95))
+        self.assertEqual(preview.size, (1920, 800))
+        self.assertEqual(preview.getpixel((1440, 188)), (23, 51, 95))
         self.assertEqual(_native_point({"x": 360, "y": 50, "width": 480, "height": 200}, (800, 1920)), (1440, 200))

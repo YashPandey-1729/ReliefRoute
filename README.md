@@ -17,10 +17,21 @@ python -m venv .venv
 On macOS or Linux, use `.venv/bin/python` in place of `.\.venv\Scripts\python.exe`. Open [the local app](http://127.0.0.1:8501).
 
 - **Run the trained model** by choosing **Upload images**, adding a 512 × 512 RGB JPG or PNG tile, and clicking **Extract roads**. A fresh clone includes the selected MobileNetV3-Large checkpoint and its [selection report](models/road/selection.json). Inference works offline once the dependencies are installed and also runs on CPU.
-- **Try the interface** by choosing **Built-in sample**. It uses a synthetic aerial image and reference road mask so you can try routing immediately.
+- **Try the interface** by choosing **Built-in sample**. The trained model runs on an illustrative aerial scene. You can inspect its prediction, preview repairs, download the mask, and plan a route without uploading a file. Choose **Reference network** to practice on a synthetic tile with a known road mask.
 - **Use your own checkpoint** by generating `artifacts/road-model-selection.json` with the training commands below. The app uses that report when it exists. You can also set `AGAMOTTO_SELECTION` to choose a specific report and `AGAMOTTO_DEVICE` to select `auto`, `cpu`, or `cuda`. Relative `winner.checkpoint` paths resolve from the report’s directory. Restart Streamlit after replacing a report or checkpoint at the same path.
 
 The supplied dataset and generated training and evaluation files are excluded from Git.
+
+<details>
+<summary>Built-in sample imagery</summary>
+
+The [floodplain illustration](assets/floodplain.jpg) was generated for the interface using built-in ImageGen. The sample runs inference on its rightmost 512 × 512 pixels. The hidden test imagery stays local.
+
+Generation prompt:
+
+> Wide overhead aerial photograph of an imagined rural floodplain, with a winding deep teal river, one road bridge and a fine network of pale roads among small irregular olive farm fields and a clustered village. Crisp documentary satellite detail, straight-down view, muted natural colors. Compose for a wide, shallow website banner with the bridge on the right half. No text, labels, symbols or overlays.
+
+</details>
 
 ## Workflows
 
@@ -28,10 +39,12 @@ The supplied dataset and generated training and evaluation files are excluded fr
 
 1. Choose **Upload images**, add one or more RGB JPG or PNG aerial images, and click **Extract roads**.
 2. Optionally upload a same-size PNG flood mask. White pixels mark water. With multiple images, use distinct image stems and names such as `test_001.jpg` and `test_001_flood.png`. The app pairs a single image and a single mask automatically.
-3. Select an image to inspect. The app shows road coverage and a binary road mask at the original dimensions. The standard overlay marks predicted roads in cyan. With a flood mask, green marks predicted roads outside water and red marks predicted submerged roads. **Usable roads** is the share of predicted road pixels outside water.
-4. Enable **Plan a route** and click near a road to set each endpoint. The app snaps the clicks to the nearest eligible centerline within range. Enter the image's ground resolution in **Meters per pixel** to show the route length in meters and kilometers. Leave the field blank to see pixels. Replacing a flood mask recalculates the route using the existing road prediction.
+3. Select an image to inspect. Under **Map review**, switch between the overlay, aerial image, binary road mask, and any supplied flood mask. The summary shows road coverage and provides a PNG download at the original dimensions. The standard overlay marks predicted roads in cyan. With a flood mask, green marks predicted roads outside water and red marks predicted submerged roads. **Usable roads** is the share of predicted road pixels outside water.
+4. Enable **Plan a route** and click near a road to set each endpoint, or open **Enter pixel coordinates** to type the start and destination. Coordinates use the top-left corner as the origin. Use **Undo last point** to keep the start and choose another destination. The app snaps endpoints to the nearest eligible centerline within range. Enter the image's ground resolution in **Meters per pixel** to show the route length in meters and kilometers. Leave the field blank to see pixels. Replacing a flood mask recalculates the route using the existing road prediction.
 
 Each binary PNG uses `255` for predicted roads and `0` for background. Download a single mask or download the masks for an image batch as a ZIP.
+
+Hover over an image for a 3× lens. Click or tap a spot to open it in **Image detail**. Change magnification from 1× to 8×, drag the detail, or move over the overview to inspect another area. Arrow keys move one source pixel at a time and Escape closes the viewer. In **Plan a route**, clicking the map places a point. Choose **Enlarge** to position the crosshair precisely and then select **Set start point** or **Set destination**.
 
 ### Choose the scale of a large image
 
