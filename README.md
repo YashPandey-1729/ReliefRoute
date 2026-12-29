@@ -57,7 +57,7 @@ Choose **Before / after**, upload two aligned 512 × 512 RGB photos with the sam
 
 ### Preview possible connections
 
-Enable **Preview gap repair** after extracting roads. Short, well-supported links between predicted road ends appear in orange on a separate overlay. Flood pixels and their immediate vicinity block proposed links when a valid mask is available. The preview provides an additions-only mask for inspection. Routing and the standard exports use the original prediction.
+Enable **Preview gap repair** after extracting roads to compare the road network before and after repair. Orange marks proposed connections. The repair checks the model's predictions from flipped views to find longer breaks and missing links into intersections. A supplied flood mask blocks proposed links through or immediately beside water. Review the proposed connections against the aerial image. Routing and standard exports use the original prediction.
 
 ## Approach and tech stack
 
@@ -84,7 +84,7 @@ Run durations include validation and checkpoint writes on an RTX 3050 Laptop GPU
 
 The selected MobileNetV3-Large checkpoint at epoch 8 scored **50.64% mean road IoU** and **66.03% mean road F1** on the 85 held-out tiles using CPU inference at the frozen threshold of 0.25. Each tile has equal weight. A new training run may select a different checkpoint and threshold.
 
-In a separate validation check, gap repair proposed 71 links across 39 tiles. The road labels confirmed 36 restored routes, 35 links remained unverified, and zero were classified as false connections. The validation dataset contains road labels. The water veto was checked with controlled masks.
+On the same 23 reviewed gaps in the 85 holdout tiles, the original repair recovered 1 and the expanded repair recovered 11. Across those tiles, the label check confirmed 284 proposed joins from the expanded repair, flagged 12 as false connections, and left 251 unverified. The original repair recorded 52 confirmed, 0 flagged, and 37 unverified joins. These tiles have been used in previous gap-repair checks.
 
 The selected model took **239.0 ms median**, **397.7 ms at the 95th percentile**, and **429.5 ms for the slowest prediction** across all 85 validation tiles on an Intel Core i7-13620H with four PyTorch CPU threads. The benchmark uses single 512 × 512 tiles after five warm-up calls. All measured predictions finished under one second.
 

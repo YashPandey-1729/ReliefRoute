@@ -44,6 +44,15 @@ class RepairConnectionMetricTest(unittest.TestCase):
         self.assertEqual(score["status"], UNVERIFIED)
         self.assertEqual(score["reason"], "endpoint_label_support_missing_or_ambiguous")
 
+    def test_curved_bridge_is_evaluated_along_its_actual_path(self):
+        path = ((10, 8), (9, 9), (8, 10), (7, 11), (7, 12), (8, 13), (9, 14), (10, 15))
+        added = np.zeros_like(self.original)
+        added[tuple(np.asarray(path[1:-1]).T)] = True
+        bridge = Bridge(path[0], path[-1], path[1:-1], 0.2, path=path, method="guided")
+        score = score_connections(self.original, added, self.original | added, (bridge,))[0]
+        self.assertEqual(score["status"], RESTORED)
+        self.assertEqual(score["method"], "guided")
+
 
 if __name__ == "__main__":
     unittest.main()
