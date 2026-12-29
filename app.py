@@ -21,6 +21,7 @@ from agamotto.demo import (
     decode_reference_mask,
     decode_tile,
     encode_mask_png,
+    highlight_proposed_connections,
     mask_filename,
     road_overlay,
     sample_pair,
@@ -130,28 +131,11 @@ def predict_uploads(tiles, output_names: list[str]) -> None:
     st.session_state.predictions = (predictions, errors)
 
 
-def highlight_proposed_connections(
-    overlay: np.ndarray, added: np.ndarray, *, radius: int = 2, water: np.ndarray | None = None,
-) -> np.ndarray:
-    """Draw a dark orange stroke with a light outline on the preview."""
-    from scipy.ndimage import binary_dilation
-
-    rows, columns = np.ogrid[-radius:radius + 1, -radius:radius + 1]
-    stroke = binary_dilation(added, structure=rows**2 + columns**2 <= radius**2)
-    outline = binary_dilation(stroke)
-    if water is not None:
-        stroke &= ~water
-        outline &= ~water
-    preview = overlay.copy()
-    preview[outline] = (255, 222, 178)
-    preview[stroke] = (177, 60, 0)
-    return preview
-
-
 def show_gap_repairs(
     image: np.ndarray, mask: np.ndarray, compressed_probabilities: bytes, threshold: float,
     *, tile_index: int, water: np.ndarray | None, has_uploaded_flood_masks: bool,
-) -> None:
+) -> np.ndarray | None:
+    """Preview the accepted additions and return their mask for routing."""
     if has_uploaded_flood_masks and water is None:
         st.info("Gap repair requires a valid matching flood mask for this tile.")
         return
@@ -159,9 +143,9 @@ def show_gap_repairs(
         st.caption("Upload a flood mask to check proposed connections for water.")
 
     probabilities = np.frombuffer(decompress(compressed_probabilities), dtype=np.float32).reshape(mask.shape)
-    if st.toggle("Compare divider checks", help="Preview the earlier and refined opening-aware repairs side by side."):
-        show_divider_comparison(image, mask, probabilities, threshold, water=water)
-        return
+    compare_dividers = st.toggle(
+        "Compare divider checks", help="Show the earlier and refined divider checks alongside the gap repair preview.",
+    )
 
     from agamotto.repair_extended import repair_evidence, repair_extended
 
@@ -190,6 +174,8 @@ def show_gap_repairs(
             if blocked:
                 noun = "proposal" if blocked == 1 else "proposals"
                 st.caption(f"Flood screening excluded {blocked} {noun} through water or its one-pixel buffer.")
+    if compare_dividers:
+        show_divider_comparison(image, mask, probabilities, threshold, water=water)
     if not result.bridges:
         st.caption("No supported gaps found.")
         return
@@ -234,6 +220,7 @@ def show_gap_repairs(
         before, after = st.columns(2)
         before.image(original_overlay, width="stretch")
         after.image(highlight_proposed_connections(original_overlay, result.added, water=water), width="stretch")
+    return result.added
 
 
 def show_divider_comparison(image, mask, probabilities, threshold, *, water=None) -> None:
@@ -374,17 +361,18 @@ def show_uploads(*, directory: bool = False) -> None:
     elif not directory and floods and index not in matches:
         st.caption("No flood mask matched this tile.")
     show_preview(output_names[index], image, roads, water=water)
+    repair_added = None
     if "gap_repair_inputs" in st.session_state and st.checkbox(
-        "Preview gap repair", help="Show proposed road connections in a separate preview.",
+        "Preview gap repair", help="Show proposed road connections and include them when planning a route.",
     ):
         probability_maps, threshold = st.session_state.gap_repair_inputs
-        show_gap_repairs(
+        repair_added = show_gap_repairs(
             image, roads, probability_maps[index], threshold,
             tile_index=index, water=water, has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
         )
     if not invalid_flood:
         version = st.session_state.get("route-upload-version", 0)
-        show_route_planner(image, roads, water, key=f"upload:{version}:{index}")
+        show_route_planner(image, roads, water, key=f"upload:{version}:{index}", repair_added=repair_added)
 
     if not directory and len(predictions) > 1:
         archive = BytesIO()

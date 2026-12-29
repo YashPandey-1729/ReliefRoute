@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 import streamlit as st
 
-from .demo import road_overlay
+from .demo import highlight_proposed_connections, road_overlay
 from .flood import flood_overlay
 
 ROUTE_PREVIEW_SIDE = 960
@@ -52,7 +52,10 @@ def _native_point(click: dict, shape: tuple[int, int]) -> tuple[int, int]:
     return x, y
 
 
-def show_route_planner(image: np.ndarray, roads: np.ndarray, water: np.ndarray | None, *, key: str) -> None:
+def show_route_planner(
+    image: np.ndarray, roads: np.ndarray, water: np.ndarray | None,
+    *, key: str, repair_added: np.ndarray | None = None,
+) -> None:
     if not st.checkbox("Plan a route", key=f"route-toggle:{key}"):
         return
     try:
@@ -63,7 +66,8 @@ def show_route_planner(image: np.ndarray, roads: np.ndarray, water: np.ndarray |
         st.error("Install the routing dependencies from requirements-demo.txt to use the route planner.")
         return
 
-    graph = _route_graph(roads, water)
+    route_roads = roads if repair_added is None else roads | repair_added
+    graph = _route_graph(route_roads, water)
     if not graph.centerline.any():
         st.info("No usable roads were found in this image.")
         return
@@ -75,6 +79,8 @@ def show_route_planner(image: np.ndarray, roads: np.ndarray, water: np.ndarray |
     prompt = ("Click near a road to set the start point." if not points else
               "Click near a road to set the destination." if len(points) == 1 else
               "Click again to choose a new start point.")
+    if repair_added is not None:
+        st.caption("Orange marks proposed connections included in the route planner.")
     st.caption(prompt)
 
     route = None
@@ -86,7 +92,11 @@ def show_route_planner(image: np.ndarray, roads: np.ndarray, water: np.ndarray |
         else:
             st.metric("Route length", f"{route.length:.1f} px")
             st.caption("S and E mark the points snapped to the road centerline.")
+            if repair_added is not None and any(repair_added[y, x] for x, y in route.points):
+                st.caption("This route uses a proposed connection.")
     overlay = road_overlay(image, roads) if water is None else flood_overlay(image, roads, water)[0]
+    if repair_added is not None:
+        overlay = highlight_proposed_connections(overlay, repair_added, water=water)
     click = streamlit_image_coordinates(
         _draw_route(overlay, points, route), width="content", cursor="crosshair",
         key=f"route-image:{key}:{state['version']}", image_format="JPEG", jpeg_quality=90,
