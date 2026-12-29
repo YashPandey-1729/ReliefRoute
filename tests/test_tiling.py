@@ -3,9 +3,10 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import numpy as np
+from PIL import Image
 
 from agamotto.data.catalog import TILE_SIZE
-from agamotto.tiling import stitch_probabilities
+from agamotto.tiling import resolve_image_scale, stitch_probabilities
 
 
 class TilingTest(unittest.TestCase):
@@ -63,6 +64,44 @@ class TilingTest(unittest.TestCase):
         predict = Mock(return_value=probabilities)
         np.testing.assert_array_equal(stitch_probabilities(image, predict), probabilities)
         predict.assert_called_once_with(image)
+
+    def test_enlarged_tile_restores_the_single_prediction_to_the_original_grid(self):
+        rng = np.random.default_rng(42)
+        tile = rng.integers(0, 256, size=(512, 512, 3), dtype=np.uint8)
+        enlarged = tile.repeat(2, axis=0).repeat(2, axis=1)
+        expected = tile[..., 0].astype(np.float32) / 255
+        predict = Mock(return_value=expected)
+        result = stitch_probabilities(enlarged, predict, scale="auto")
+        predict.assert_called_once()
+        np.testing.assert_array_equal(predict.call_args.args[0], tile)
+        np.testing.assert_array_equal(result, expected.repeat(2, axis=0).repeat(2, axis=1))
+        self.assertEqual(result.dtype, np.float32)
+        self.assertEqual(resolve_image_scale(enlarged, "native"), "native")
+
+    def test_auto_distinguishes_interpolated_imagery_from_native_detail(self):
+        rng = np.random.default_rng(23)
+        native = rng.integers(0, 256, size=(1024, 1024, 3), dtype=np.uint8)
+        tile = Image.fromarray(native[:512, :512])
+        enlarged = np.asarray(tile.resize((1024, 1024), Image.Resampling.BICUBIC))
+        self.assertEqual(resolve_image_scale(enlarged), "single")
+        self.assertEqual(resolve_image_scale(native), "native")
+        self.assertEqual(resolve_image_scale(np.zeros_like(native)), "native")
+        self.assertEqual(resolve_image_scale(native[:512, :512], "single"), "native")
+        with self.assertRaisesRegex(ValueError, "scale"):
+            resolve_image_scale(native, "unknown")
+
+    def test_one_scene_preserves_aspect_ratio_and_removes_padding(self):
+        image = np.zeros((768, 1024, 3), dtype=np.uint8)
+        image[384:, :, 1] = 255
+
+        def predict(tile):
+            self.assertEqual(tile.shape, (512, 512, 3))
+            self.assertTrue((tile[:192, :, 1] == 0).all())
+            self.assertTrue((tile[192:, :, 1] == 255).all())
+            return tile[..., 1].astype(np.float32) / 255
+
+        result = stitch_probabilities(image, predict, scale="single")
+        np.testing.assert_array_equal(result, image[..., 1] / 255)
 
     def test_model_threshold_applies_to_the_stitched_probabilities(self):
         try:

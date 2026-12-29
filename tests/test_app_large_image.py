@@ -52,7 +52,7 @@ class NativeSizeAppTest(unittest.TestCase):
         self.addCleanup(st.cache_resource.clear)
         width, height = 769, 517
 
-        def predict_image_probabilities(image):
+        def predict_image_probabilities(image, *, scale):
             scores = np.full(image.shape[:2], 0.01, dtype=np.float32)
             middle = scores.shape[0] // 2
             scores[middle, :] = 0.9
@@ -118,9 +118,22 @@ class NativeSizeAppTest(unittest.TestCase):
             np.testing.assert_array_equal(route_planner.call_args.args[2], matching)
             self.assertIn("No supported gaps found.", [caption.value for caption in app.caption])
 
-        expected_shapes = [(height, width, 3), (512, 512, 3)] + [(height, width, 3)] * 3
-        calls = predictor.predict_image_probabilities.call_args_list
-        self.assertEqual([call.args[0].shape for call in calls], expected_shapes)
+            expected_shapes = [(height, width, 3), (512, 512, 3)] + [(height, width, 3)] * 3
+            calls = predictor.predict_image_probabilities.call_args_list
+            self.assertEqual([call.args[0].shape for call in calls], expected_shapes)
+            self.assertTrue(all(call.kwargs["scale"] == "native" for call in calls))
+
+            predictor.predict_image_probabilities.reset_mock()
+            app.radio[1].set_value("single").run()
+            self.assertFalse(app.exception)
+            self.assertNotIn("predictions", app.session_state)
+            app.button[0].click().run()
+            self.assertFalse(app.exception)
+            calls = predictor.predict_image_probabilities.call_args_list
+            self.assertEqual([call.kwargs["scale"] for call in calls[:2]], ["single", "native"])
+            app.checkbox[0].check().run()
+            self.assertFalse(app.exception)
+            self.assertEqual([call.kwargs["scale"] for call in calls[2:]], ["single"] * 3)
 
     def test_route_thumbnail_maps_browser_clicks_to_the_full_image(self):
         try:
