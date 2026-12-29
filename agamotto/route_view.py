@@ -1,5 +1,7 @@
 """Click to plan a route on the Streamlit road overlay."""
 
+from math import isfinite
+
 import numpy as np
 from PIL import Image, ImageDraw
 import streamlit as st
@@ -71,6 +73,15 @@ def show_route_planner(
     if not graph.centerline.any():
         st.info("No usable roads were found in this image.")
         return
+    meters_per_pixel = st.number_input(
+        "Meters per pixel", min_value=0.0, value=None, step=0.01, format="%.6g",
+        placeholder="Optional", key=f"route-scale:{key}",
+        help="Enter the ground resolution of the uploaded image. Leave this blank to measure in pixels.",
+    )
+    if meters_per_pixel is not None and (meters_per_pixel <= 0 or not isfinite(meters_per_pixel)):
+        st.warning("Meters per pixel must be a positive number.")
+        meters_per_pixel = None
+
     state_key = f"route-state:{key}"
     state = st.session_state.setdefault(state_key, {"points": [], "click": None, "version": 0})
     if st.button("Clear route points", key=f"route-clear:{key}", disabled=not state["points"]):
@@ -90,7 +101,16 @@ def show_route_planner(
         except ValueError as exc:
             st.warning(str(exc))
         else:
-            st.metric("Route length", f"{route.length:.1f} px")
+            meters = None if meters_per_pixel is None else route.length * meters_per_pixel
+            if meters is not None and not isfinite(meters):
+                st.warning("The converted distance is too large. Check the image scale.")
+                meters = None
+            if meters is None:
+                st.metric("Route length", f"{route.length:.1f} px")
+            else:
+                meters_column, kilometers_column = st.columns(2)
+                meters_column.metric("Route length", f"{meters:,.5g} m")
+                kilometers_column.metric("Route length in kilometers", f"{meters / 1000:,.5g} km")
             st.caption("S and E mark the points snapped to the road centerline.")
             if repair_added is not None and any(repair_added[y, x] for x, y in route.points):
                 st.caption("This route uses a proposed connection.")

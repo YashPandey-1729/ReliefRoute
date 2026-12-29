@@ -69,6 +69,23 @@ class GapRepairAppTest(unittest.TestCase):
             self.assertEqual(app.selectbox[1].label, "Inspect a proposed connection")
             self.assertIn("This route uses a proposed connection.", captions)
             self.assertEqual(next(metric.value for metric in app.metric if metric.label == "Route length"), "50.0 px")
+            self.assertIsNone(app.number_input[0].value)
+
+            app.number_input[0].set_value(0.5).run()
+            self.assertFalse(app.exception)
+            metrics = {metric.label: metric.value for metric in app.metric}
+            self.assertEqual(metrics["Route length"], "25 m")
+            self.assertEqual(metrics["Route length in kilometers"], "0.025 km")
+            self.assertIn("This route uses a proposed connection.", [caption.value for caption in app.caption])
+
+            app.number_input[0].set_value(0.0).run()
+            self.assertIn("Meters per pixel must be a positive number.", [warning.value for warning in app.warning])
+            self.assertEqual(next(metric.value for metric in app.metric if metric.label == "Route length"), "50.0 px")
+
+            app.number_input[0].set_value(None).run()
+            metrics = {metric.label: metric.value for metric in app.metric}
+            self.assertEqual(metrics["Route length"], "50.0 px")
+            self.assertNotIn("Route length in kilometers", metrics)
 
             app.toggle[0].set_value(True).run()
             self.assertFalse(app.exception)
