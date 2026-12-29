@@ -29,7 +29,7 @@ The supplied dataset and generated training and evaluation files are excluded fr
 1. Choose **Upload images**, add one or more RGB JPG or PNG aerial images, and click **Extract roads**.
 2. Optionally upload a same-size PNG flood mask. White pixels mark water. With multiple images, use distinct image stems and names such as `test_001.jpg` and `test_001_flood.png`. The app pairs a single image and a single mask automatically.
 3. Select an image to inspect. The app shows road coverage and a binary road mask at the original dimensions. The standard overlay marks predicted roads in cyan. With a flood mask, green marks predicted roads outside water and red marks predicted submerged roads. **Usable roads** is the share of predicted road pixels outside water.
-4. Enable **Plan a route** and click near a road to set each endpoint. The app snaps the clicks to the nearest eligible centerline within range and reports route length in pixels. Replacing a flood mask recalculates the route using the existing road prediction.
+4. Enable **Plan a route** and click near a road to set each endpoint. The app snaps the clicks to the nearest eligible centerline within range. Enter the image's ground resolution in **Meters per pixel** to show the route length in meters and kilometers. Leave the field blank to see pixels. Replacing a flood mask recalculates the route using the existing road prediction.
 
 Each binary PNG uses `255` for predicted roads and `0` for background. Download a single mask or download the masks for an image batch as a ZIP.
 
