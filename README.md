@@ -33,6 +33,15 @@ The supplied dataset and generated training and evaluation files are excluded fr
 
 Each binary PNG uses `255` for predicted roads and `0` for background. Download a single mask or download the masks for an image batch as a ZIP.
 
+### Choose the scale of a large image
+
+For uploads larger than 512 pixels on either side, **Auto** checks each image for signs of enlargement. The result shows which mode it used. If you know how the image was made, choose the matching mode before extracting roads.
+
+- **One enlarged tile** fits the entire scene into a 512 × 512 model input while preserving its aspect ratio. Use it for a higher-resolution export covering the same area as one training tile.
+- **Wider area** processes overlapping 512 × 512 windows at the original pixel scale. Use it for mosaics or imagery covering more ground at the training resolution.
+
+Auto estimates scale from pixel detail. A soft mosaic or a sharp high-resolution export can fool it. Both modes return results at the uploaded dimensions, so flood masks and route coordinates use the original image grid.
+
 ### Process two folders in one batch
 
 Choose **Upload folders**. Select your aerial folder under **Aerial image folder** and, if available, the mask folder under **Flood mask folder (optional)**. Put each mask in the same relative subfolder as its image and use the image stem followed by `_flood.png`. This example includes two images and one mask.
@@ -65,7 +74,7 @@ Enable **Preview gap repair** after extracting roads to compare the road network
 | --- | --- |
 | Data preparation | [Dataset pipeline](agamotto/data/) validates image–mask pairs, groups identical and likely neighboring tiles before splitting, and applies matching rotations and flips during training. |
 | Road segmentation | [PyTorch and torchvision](agamotto/model.py) implement U-Net variants with ImageNet-pretrained ResNet-18 and MobileNetV3-Large encoders. Training uses binary cross-entropy plus soft Dice loss. |
-| Full-image inference | [Tiled inference](agamotto/tiling.py) runs the model on 512 × 512 windows, averages probabilities where windows overlap, and applies the selected threshold once to the stitched image. Inputs shorter than a window are padded and cropped back. |
+| Full-image inference | [Image inference](agamotto/tiling.py) restores a single scene's probability map to the input grid or averages overlapping windows for wider areas. It crops away padding and applies the checkpoint threshold once at the original dimensions. |
 | Flood analysis and routing | [Flood processing](agamotto/flood.py) combines the road and water masks with NumPy. [Routing](agamotto/routing.py) removes flooded pixels, thins the remaining mask with scikit-image, and uses A* to find the shortest connected path. SciPy supports the optional gap repair. |
 | Interface and exports | [Streamlit](app.py) handles uploads, previews, and downloads. Pillow reads source images and writes PNGs. The standard upload workflow supports up to 4,096 pixels per side, 8,388,608 pixels per image, and 32 MB per file. |
 

@@ -2,6 +2,7 @@
 
 import os
 from collections import Counter
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZipFile
@@ -9,6 +10,7 @@ from zlib import compress, decompress
 
 import numpy as np
 import streamlit as st
+from PIL import Image
 
 from agamotto.batch import export_folder_results, folder_output_names, folder_paths, match_folder_masks
 from agamotto.change import change_overlay, compare_road_masks
@@ -28,15 +30,18 @@ from agamotto.demo import (
 )
 from agamotto.flood import decode_flood_mask, flood_overlay, match_flood_masks
 from agamotto.route_view import show_route_planner
+from agamotto.tiling import ImageScale, resolve_image_scale
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DEFAULT_SELECTION = PROJECT_ROOT / "models" / "road" / "selection.json"
 LOCAL_SELECTION = PROJECT_ROOT / "artifacts" / "road-model-selection.json"
 IMAGE_TYPES = ["jpg", "jpeg", "png"]
+SCALE_LABELS = {"auto": "Auto", "single": "One enlarged tile", "native": "Wider area"}
 
 
 @st.cache_resource(show_spinner=False)
-def get_predictor(report_path: Path, device: str):
+def get_cached_predictor(report_path: Path, device: str):
+    """Share the checkpoint across image scales. Each prediction chooses its own scale."""
     from agamotto.inference import load_predictor
 
     return load_predictor(report_path, device=device)
@@ -47,7 +52,7 @@ def load_upload_predictor():
     report_path = Path(os.environ.get("AGAMOTTO_SELECTION", str(default_report))).resolve()
     try:
         with st.spinner("Loading road extraction model…"):
-            return get_predictor(report_path, os.environ.get("AGAMOTTO_DEVICE", "auto"))
+            return get_cached_predictor(report_path, os.environ.get("AGAMOTTO_DEVICE", "auto"))
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
         st.error(f"Could not load the road extraction model. {exc}")
         return None
@@ -97,6 +102,7 @@ def clear_folder_exports() -> None:
 def clear_results() -> None:
     clear_folder_exports()
     st.session_state.pop("predictions", None)
+    st.session_state.pop("image_scales", None)
     st.session_state.pop("gap_repair_inputs", None)
     st.session_state.pop("gap_repair_evidence", None)
     st.session_state["route-upload-version"] = st.session_state.get("route-upload-version", 0) + 1
@@ -105,7 +111,16 @@ def clear_results() -> None:
             del st.session_state[key]
 
 
-def predict_uploads(tiles, output_names: list[str]) -> None:
+def is_large_upload(tile) -> bool:
+    """Read only the header. Extraction reports any invalid image alongside the other results."""
+    try:
+        with Image.open(BytesIO(tile.getvalue()), formats=("PNG", "JPEG")) as image:
+            return max(image.size) > TILE_SIZE
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
+def predict_uploads(tiles, output_names: list[str], scale: ImageScale) -> None:
     clear_results()
     predictor = load_upload_predictor()
     if predictor is None:
@@ -114,26 +129,29 @@ def predict_uploads(tiles, output_names: list[str]) -> None:
     names = [name.casefold() for name in output_names]
     occurrences = Counter(names)
     predictions, probability_maps, errors = {}, {}, []
+    image_scales = {}
     progress = st.progress(0, text="Extracting roads…")
     for index, tile in enumerate(tiles):
         try:
             if occurrences[names[index]] > 1:
                 raise ValueError("Use distinct filename stems so each mask has a unique filename.")
             image = decode_aerial_image(tile.getvalue())
-            probabilities = predictor.predict_image_probabilities(image)
+            image_scales[index] = resolve_image_scale(image, scale)
+            probabilities = predictor.predict_image_probabilities(image, scale=image_scales[index])
             predictions[index] = encode_mask_png(probabilities >= predictor.threshold)
             probability_maps[index] = compress(probabilities.tobytes(), level=1)
         except (ValueError, RuntimeError) as exc:
             errors.append((tile.name, str(exc)))
         progress.progress((index + 1) / len(tiles), text="Extracting roads…")
     progress.empty()
+    st.session_state.image_scales = image_scales
     st.session_state.gap_repair_inputs = (probability_maps, predictor.threshold)
     st.session_state.predictions = (predictions, errors)
 
 
 def show_gap_repairs(
     image: np.ndarray, mask: np.ndarray, compressed_probabilities: bytes, threshold: float,
-    *, tile_index: int, water: np.ndarray | None, has_uploaded_flood_masks: bool,
+    *, tile_index: int, scale: ImageScale, water: np.ndarray | None, has_uploaded_flood_masks: bool,
 ) -> np.ndarray | None:
     """Preview the accepted additions and return their mask for routing."""
     if has_uploaded_flood_masks and water is None:
@@ -156,7 +174,8 @@ def show_gap_repairs(
             if predictor is None:
                 return
             try:
-                evidence = repair_evidence(image, probabilities, predictor.predict_image_probabilities)
+                predict_view = partial(predictor.predict_image_probabilities, scale=scale)
+                evidence = repair_evidence(image, probabilities, predict_view)
             except (ValueError, RuntimeError) as exc:
                 st.error(f"Could not check the alternate views. {exc}")
                 return
@@ -313,9 +332,18 @@ def show_uploads(*, directory: bool = False) -> None:
         output_names = [mask_filename(name) for name in tile_names]
         matches, warnings = match_flood_masks(tile_names, flood_names)
 
+    scale = "auto"
+    if any(is_large_upload(tile) for tile in tiles):
+        scale = st.radio(
+            "Large image scale", list(SCALE_LABELS), format_func=SCALE_LABELS.get, horizontal=True,
+            on_change=clear_results,
+            help=("Auto checks each image for enlargement. Choose One enlarged tile if the image shows "
+                  "the same area as a 512 × 512 tile at higher resolution. Choose Wider area to stitch "
+                  "overlapping tiles at the original pixel scale. Images up to 512 × 512 use their original scale."),
+        )
     label = "Process all images" if directory else "Extract roads"
     if st.button(label, type="primary", disabled=not tiles):
-        predict_uploads(tiles, output_names)
+        predict_uploads(tiles, output_names, scale)
     if not tiles or "predictions" not in st.session_state:
         return
 
@@ -346,6 +374,9 @@ def show_uploads(*, directory: bool = False) -> None:
     image = decode_aerial_image(tile.getvalue())
     height, width = image.shape[:2]
     expected_size = (width, height)
+    selected_scale = st.session_state.get("image_scales", {}).get(index, "native")
+    if max(width, height) > TILE_SIZE:
+        st.caption(f"{width} × {height} pixels · {SCALE_LABELS[selected_scale]}")
     roads = decode_reference_mask(predictions[index], expected_size=expected_size)
     water = None
     invalid_flood = index in flood_errors
@@ -368,7 +399,8 @@ def show_uploads(*, directory: bool = False) -> None:
         probability_maps, threshold = st.session_state.gap_repair_inputs
         repair_added = show_gap_repairs(
             image, roads, probability_maps[index], threshold,
-            tile_index=index, water=water, has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
+            tile_index=index, scale=selected_scale, water=water,
+            has_uploaded_flood_masks=invalid_flood if directory else bool(floods),
         )
     if not invalid_flood:
         version = st.session_state.get("route-upload-version", 0)
