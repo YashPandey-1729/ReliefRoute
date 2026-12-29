@@ -38,7 +38,6 @@ class GapRepairAppTest(unittest.TestCase):
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         with (
             patch("agamotto.inference.load_predictor", return_value=predictor),
-            patch("streamlit_image_coordinates.streamlit_image_coordinates", return_value=None),
             patch.object(
                 DeltaGenerator, "download_button", autospec=True, side_effect=DeltaGenerator.download_button,
             ) as download,
@@ -53,11 +52,13 @@ class GapRepairAppTest(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertFalse(app.checkbox[0].value)
 
-            version = app.session_state["route-upload-version"]
-            app.session_state[f"route-state:upload:{version}:0"] = {
-                "points": [(40, 64), (90, 64)], "click": None, "version": 0,
-            }
             app.checkbox[1].check().run()
+            app.text_input[0].set_value("40, 64")
+            app.text_input[1].set_value("900, 64")
+            next(button for button in app.button if button.label == "Use these points").click().run()
+            self.assertIn("Both points must be inside the image", app.warning[0].value)
+            app.text_input[1].set_value("90, 64")
+            next(button for button in app.button if button.label == "Use these points").click().run()
             self.assertIn("No connected route", app.warning[0].value)
 
             app.checkbox[0].check().run()

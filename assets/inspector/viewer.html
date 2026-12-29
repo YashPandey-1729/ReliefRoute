@@ -1,0 +1,41 @@
+<figure class="viewer">
+  <div class="stage">
+    <button class="surface" type="button">
+      <img class="source" draggable="false" alt="">
+      <span class="lens" hidden aria-hidden="true"><span>3×</span></span>
+    </button>
+  </div>
+  <figcaption>
+    <span class="hint"></span>
+    <button class="expand" type="button" aria-haspopup="dialog"><span aria-hidden="true">⛶</span> Enlarge</button>
+  </figcaption>
+</figure>
+<dialog class="inspector" aria-label="Image inspector">
+  <header>
+    <div><small>Image detail</small><h2></h2></div>
+    <button class="close" type="button" aria-label="Close image detail">×</button>
+  </header>
+  <div class="detail-layout">
+    <div class="viewport" tabindex="0" aria-label="Magnified image. Drag or use arrow keys to pan.">
+      <img class="detail" alt="" draggable="false">
+      <i class="crosshair" aria-hidden="true"></i>
+    </div>
+    <aside>
+      <div class="navigator">
+        <strong>Overview</strong>
+        <div class="mini"><img alt="Image overview" draggable="false"><i class="bounds"></i></div>
+      </div>
+      <div class="settings">
+        <strong>Magnification</strong>
+        <div class="steps">
+          <button class="minus" type="button" aria-label="Zoom out">−</button>
+          <output class="level" aria-live="polite">3×</output>
+          <button class="plus" type="button" aria-label="Zoom in">+</button>
+        </div>
+        <p class="position"></p>
+        <button class="choose" type="button" hidden></button>
+      </div>
+    </aside>
+  </div>
+  <footer>Drag the detail or move over the overview to pan. Arrow keys also move the view.</footer>
+</dialog>
