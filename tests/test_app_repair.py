@@ -18,7 +18,7 @@ from agamotto.demo import encode_mask_png
 
 
 class GapRepairAppTest(unittest.TestCase):
-    def test_flood_updates_repair_preview_without_changing_original_download(self):
+    def test_previewed_repair_routes_across_the_gap_until_a_flood_mask_blocks_it(self):
         st.cache_resource.clear()
         self.addCleanup(st.cache_resource.clear)
         scores = np.full((512, 512), 0.01, dtype=np.float32)
@@ -38,6 +38,7 @@ class GapRepairAppTest(unittest.TestCase):
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         with (
             patch("agamotto.inference.load_predictor", return_value=predictor),
+            patch("streamlit_image_coordinates.streamlit_image_coordinates", return_value=None),
             patch.object(
                 DeltaGenerator, "download_button", autospec=True, side_effect=DeltaGenerator.download_button,
             ) as download,
@@ -52,6 +53,13 @@ class GapRepairAppTest(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertFalse(app.checkbox[0].value)
 
+            version = app.session_state["route-upload-version"]
+            app.session_state[f"route-state:upload:{version}:0"] = {
+                "points": [(40, 64), (90, 64)], "click": None, "version": 0,
+            }
+            app.checkbox[1].check().run()
+            self.assertIn("No connected route", app.warning[0].value)
+
             app.checkbox[0].check().run()
             self.assertFalse(app.exception)
             self.assertIn("1 proposed connection", [caption.value for caption in app.caption])
@@ -59,6 +67,17 @@ class GapRepairAppTest(unittest.TestCase):
             self.assertIn("Before gap repair", captions)
             self.assertIn("After gap repair · Orange marks proposed connections", captions)
             self.assertEqual(app.selectbox[1].label, "Inspect a proposed connection")
+            self.assertIn("This route uses a proposed connection.", captions)
+            self.assertEqual(next(metric.value for metric in app.metric if metric.label == "Route length"), "50.0 px")
+
+            app.toggle[0].set_value(True).run()
+            self.assertFalse(app.exception)
+            self.assertIn("This route uses a proposed connection.", [caption.value for caption in app.caption])
+            app.toggle[0].set_value(False).run()
+
+            app.checkbox[0].uncheck().run()
+            self.assertIn("No connected route", app.warning[0].value)
+            app.checkbox[0].check().run()
 
             app.get("file_uploader")[1].set_value([("roads_flood.png", encode_mask_png(water), "image/png")])
             app.run()
@@ -68,6 +87,8 @@ class GapRepairAppTest(unittest.TestCase):
                 "Flood screening excluded 1 proposal through water or its one-pixel buffer.",
                 [caption.value for caption in app.caption],
             )
+            self.assertIn("No connected route", app.warning[0].value)
+            self.assertFalse(any(metric.label == "Route length" for metric in app.metric))
 
             app.get("file_uploader")[1].set_value([("roads_flood.png", incorrect_size, "image/png")])
             app.run()

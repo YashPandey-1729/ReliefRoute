@@ -79,6 +79,24 @@ def road_overlay(image: np.ndarray, mask: np.ndarray) -> np.ndarray:
     return overlay
 
 
+def highlight_proposed_connections(
+    overlay: np.ndarray, added: np.ndarray, *, radius: int = 2, water: np.ndarray | None = None,
+) -> np.ndarray:
+    """Draw a dark orange stroke with a light outline on the preview."""
+    from scipy.ndimage import binary_dilation
+
+    rows, columns = np.ogrid[-radius:radius + 1, -radius:radius + 1]
+    stroke = binary_dilation(added, structure=rows**2 + columns**2 <= radius**2)
+    outline = binary_dilation(stroke)
+    if water is not None:
+        stroke &= ~water
+        outline &= ~water
+    preview = overlay.copy()
+    preview[outline] = (255, 222, 178)
+    preview[stroke] = (177, 60, 0)
+    return preview
+
+
 def encode_mask_png(mask: np.ndarray) -> bytes:
     stream = BytesIO()
     Image.fromarray(np.where(mask, 255, 0).astype(np.uint8)).save(stream, format="PNG")

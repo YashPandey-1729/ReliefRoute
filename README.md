@@ -57,7 +57,7 @@ Choose **Before / after**, upload two aligned 512 × 512 RGB photos with the sam
 
 ### Preview possible connections
 
-Enable **Preview gap repair** after extracting roads to compare the road network before and after repair. Orange marks proposed connections. The repair checks the model's predictions from flipped views to find longer breaks and missing links into intersections. A supplied flood mask blocks proposed links through or immediately beside water. Review the proposed connections against the aerial image. Routing and standard exports use the original prediction.
+Enable **Preview gap repair** after extracting roads to compare the road network before and after repair. Orange marks proposed connections. With gap repair enabled, **Plan a route** includes those connections and shows whether the selected route uses one. The repair checks the model's predictions from flipped views to find longer breaks and missing links into intersections. A supplied flood mask blocks proposed links through or immediately beside water. Standard exports contain the original prediction.
 
 ## Approach and tech stack
 
