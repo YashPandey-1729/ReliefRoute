@@ -1,139 +1,115 @@
 # ReliefRoute
 
-ReliefRoute is a Streamlit app that extracts roads from aerial imagery for disaster relief planning. Upload an image to get a downloadable road mask, add a flood mask to highlight predicted roads that overlap water, and pick two points to check whether the remaining network connects them. The app also supports batch folder uploads and comparisons of aligned before-and-after images.
+ReliefRoute turns aerial and satellite images into interactive road maps for disaster relief planning. Compare images taken before and after a disaster, highlight roads that overlap a flood mask, and check whether two points remain connected when you exclude flooded areas.
 
-Built for Aeroverse’s **Project Agamotto (ML-M1)** challenge.
+![Illustrated aerial view of a village, farmland and a bridge across a winding river](assets/floodplain.jpg)
 
-## Quick start
+*The built-in sample uses a 512 × 512 crop from the right side of this AI-generated illustration.*
 
-Use Python 3.12. From the project root, create an environment, install dependencies, and start the app. These commands use PowerShell.
+## Try it without an upload
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-demo.txt
-.\.venv\Scripts\python.exe -m streamlit run app.py --server.address 127.0.0.1 --browser.gatherUsageStats false
-```
+- Choose **Built-in sample → Trained model** to run the model on the floodplain above. Switch between the aerial image, road overlay and binary mask, then download the prediction.
+- Choose **Built-in sample → Reference network** to try routing on a synthetic map. Enable **Plan a route** and open **Enter pixel coordinates**. Set the start to `85, 219` and the destination to `420, 235`. Select **Use these points** to see a route about **358 pixels** long.
 
-On macOS or Linux, use `.venv/bin/python` in place of `.\.venv\Scripts\python.exe`. Open [the local app](http://127.0.0.1:8501).
+## What the model does
 
-- **Run the trained model** by choosing **Upload images**, adding a 512 × 512 RGB JPG or PNG tile, and clicking **Extract roads**. A fresh clone includes the selected MobileNetV3-Large checkpoint and its [selection report](models/road/selection.json). Inference works offline once the dependencies are installed and also runs on CPU.
-- **Try the interface** by choosing **Built-in sample**. The trained model runs on an illustrative aerial scene. You can inspect its prediction, preview repairs, download the mask, and plan a route without uploading a file. Choose **Reference network** to practice on a synthetic tile with a known road mask.
-- **Use your own checkpoint** by generating `artifacts/road-model-selection.json` with the training commands below. The app uses that report when it exists. You can also set `AGAMOTTO_SELECTION` to choose a specific report and `AGAMOTTO_DEVICE` to select `auto`, `cpu`, or `cuda`. Relative `winner.checkpoint` paths resolve from the report’s directory. Restart Streamlit after replacing a report or checkpoint at the same path.
+ReliefRoute uses a **U-Net with an ImageNet-pretrained MobileNetV3-Large encoder** to estimate the probability that each pixel belongs to a road. The encoder recognizes patterns at different scales. The decoder combines those patterns with fine image details to trace narrow roads and intersections.
 
-The supplied dataset and generated training and evaluation files are excluded from Git.
+The [bundled model](models/road/mobilenet-v3-large.pt) runs offline on a CPU or CUDA GPU. ReliefRoute applies a **0.25 probability threshold** to produce a binary mask at the original image dimensions. White (`255`) marks roads and black (`0`) marks background. **Road coverage** is the percentage of the image marked as road.
 
-<details>
-<summary>Built-in sample imagery</summary>
+ReliefRoute uses that mask in three ways. It checks for overlap with a flood mask you supply, compares predictions across dates, and builds a road network for routing.
 
-The [floodplain illustration](assets/floodplain.jpg) was generated for the interface using built-in ImageGen. The sample runs inference on its rightmost 512 × 512 pixels. The hidden test imagery stays local.
+## Explore the map
 
-Generation prompt:
+### Extract and inspect roads
 
-> Wide overhead aerial photograph of an imagined rural floodplain, with a winding deep teal river, one road bridge and a fine network of pale roads among small irregular olive farm fields and a clustered village. Crisp documentary satellite detail, straight-down view, muted natural colors. Compose for a wide, shallow website banner with the bridge on the right half. No text, labels, symbols or overlays.
+Choose **Upload images**, add one or more RGB JPG or PNG files with distinct names, and select **Extract roads**. In **Map review**, switch between the original image, the cyan road overlay, the binary road mask and any supplied flood mask.
 
-</details>
+Hover for a **3×** lens or select **Enlarge** for **1× to 8×** zoom. Drag to pan, use the overview to jump to another area, or move the crosshair one pixel at a time with the arrow keys.
 
-## Workflows
+### Choose a scale for large images
 
-### Extract roads and plan a route
+When either side exceeds 512 pixels, **Auto** estimates the scale for each image and shows its choice. If you know how the image was made, you can select the mode yourself.
 
-1. Choose **Upload images**, add one or more RGB JPG or PNG aerial images, and click **Extract roads**.
-2. Optionally upload a same-size PNG flood mask. White pixels mark water. With multiple images, use distinct image stems and names such as `test_001.jpg` and `test_001_flood.png`. The app pairs a single image and a single mask automatically.
-3. Select an image to inspect. Under **Map review**, switch between the overlay, aerial image, binary road mask, and any supplied flood mask. The summary shows road coverage and provides a PNG download at the original dimensions. The standard overlay marks predicted roads in cyan. With a flood mask, green marks predicted roads outside water and red marks predicted submerged roads. **Usable roads** is the share of predicted road pixels outside water.
-4. Enable **Plan a route** and click near a road to set each endpoint, or open **Enter pixel coordinates** to type the start and destination. Coordinates use the top-left corner as the origin. Use **Undo last point** to keep the start and choose another destination. The app snaps endpoints to the nearest eligible centerline within range. Enter the image's ground resolution in **Meters per pixel** to show the route length in meters and kilometers. Leave the field blank to see pixels. Replacing a flood mask recalculates the route using the existing road prediction.
+| Image | Scale setting | How ReliefRoute processes it |
+| --- | --- | --- |
+| A 512 × 512 scene enlarged to 1024 × 1024 | **One enlarged tile** | Fits the scene into one tile without stretching it, then restores the prediction to the original size. |
+| A mosaic covering more ground | **Wider area** | Processes overlapping 512 × 512 tiles and averages predictions where they overlap. Routes can cross tile boundaries. |
 
-Each binary PNG uses `255` for predicted roads and `0` for background. Download a single mask or download the masks for an image batch as a ZIP.
+Image and folder uploads support up to **32 MB per file**, **4,096 pixels per side** and **8,388,608 pixels per image**.
 
-Hover over an image for a 3× lens. Click or tap a spot to open it in **Image detail**. Change magnification from 1× to 8×, drag the detail, or move over the overview to inspect another area. Arrow keys move one source pixel at a time and Escape closes the viewer. In **Plan a route**, clicking the map places a point. Choose **Enlarge** to position the crosshair precisely and then select **Set start point** or **Set destination**.
+### Check flood exposure
 
-### Choose the scale of a large image
+Add a same-size PNG mask aligned with the image. White marks water and black marks everything else. The overlay shows roads **inside the flood mask in red** and **outside it in green**. **Usable roads** measures the share of predicted road pixels outside the mask. Changing the flood mask recalculates the route without rerunning road extraction.
 
-For uploads larger than 512 pixels on either side, **Auto** checks each image for signs of enlargement. The result shows which mode it used. If you know how the image was made, choose the matching mode before extracting roads.
+### Preview gap repair
 
-- **One enlarged tile** fits the entire scene into a 512 × 512 model input while preserving its aspect ratio. Use it for a higher-resolution export covering the same area as one training tile.
-- **Wider area** processes overlapping 512 × 512 windows at the original pixel scale. Use it for mosaics or imagery covering more ground at the training resolution.
+When trees or shadows interrupt a road prediction, **Preview gap repair** shows possible connections in orange. ReliefRoute checks road direction and predictions from flipped images to find gaps and missing links at intersections. It excludes links that cross the supplied flood mask or its one-pixel buffer.
 
-Auto estimates scale from pixel detail. A soft mosaic or a sharp high-resolution export can fool it. Both modes return results at the uploaded dimensions, so flood masks and route coordinates use the original image grid.
+Inspect individual proposals or compare the full map before and after repair. **Advanced divider comparison** shows which links a stricter check blocks between parallel lanes.
 
-### Process two folders in one batch
+### Plan a route
 
-Choose **Upload folders**. Select your aerial folder under **Aerial image folder** and, if available, the mask folder under **Flood mask folder (optional)**. Put each mask in the same relative subfolder as its image and use the image stem followed by `_flood.png`. This example includes two images and one mask.
+1. Click two points on the map, use the enlarged crosshair, or enter pixel coordinates measured from the top-left corner. Undo the last point or clear both to try another route.
+2. ReliefRoute removes flooded pixels and snaps each point to a nearby road centerline. A* search finds the shortest connected path. The app draws it in blue or reports that no route exists. If you enable gap repair, the app flags any route that relies on a proposed link.
+3. Read the distance in pixels, or enter the image’s **Meters per pixel** value to see meters and kilometers.
+
+### Compare before and after a disaster
+
+Choose **Before / after** and upload two aligned **512 × 512** RGB images of the same area, up to **4 MB each**. Keep the crop, scale and orientation consistent. Select **Compare road masks** to inspect both photos and their predictions side by side.
+
+On the later image, **red** marks roads detected only before the event and **cyan** marks newly detected roads. **Potentially affected roads** is the percentage of earlier road pixels missing from the later prediction. Download those missing pixels as a binary PNG named `<after-image>_road_loss.png`.
+
+## Batch processing and downloads
+
+| Workflow | What you can download |
+| --- | --- |
+| **Single image** | A binary PNG with the input filename stem and original dimensions. For example, `bridge.jpg` produces `bridge.png`. |
+| **Multiple images** | Individual road masks or a ZIP of all successful predictions. Use distinct filename stems to avoid duplicate PNG names. |
+| **Upload folders** | A ZIP containing `road_masks/` and `overlays/`, with the original subfolders preserved. |
+
+Road mask downloads always contain the original prediction, including roads that overlap water. Gap repair changes the preview and routing only.
+
+ReliefRoute pairs a single image and flood mask automatically. For batches, use matching names such as `bridge.jpg` and `bridge_flood.png`. For folders, mirror the subfolders in both uploads. Exact filename matches work too.
 
 ```text
-flood/
-  east/
-    test_001.jpg
-    test_002.jpg
-mask/
-  east/
-    test_001_flood.png
+images/                 masks/
+  east/                   east/
+    test_001.png
+    test_002.png            test_002.png
 ```
 
-In this example, the mask is applied to `test_001.jpg`, and `test_002.jpg` is treated as dry. The same convention works for `.jpeg` and `.png` aerial images. Exact filename matches are also accepted as a fallback.
+Choose **Process all images**, then **Download all output images**. In this example, ReliefRoute treats `test_001.png` as dry and applies the flood mask to `test_002.png`. If a matched mask is unreadable or the wrong size, the app reports the error and still exports that image’s road mask.
 
-Click **Process all images**, then **Download all output images**. The `agamotto_results.zip` archive preserves subfolders under `overlays/` and `road_masks/`. If a matched mask is unreadable or the dimensions differ, the app reports the issue and still exports that image’s binary road mask.
-
-### Compare before and after photos
-
-Choose **Before / after**, upload two aligned 512 × 512 RGB photos with the same crop, scale, and orientation, and click **Compare road masks**. Red marks roads detected before and missing after. Cyan marks newly detected roads. **Potentially affected roads** measures the missing detections as a share of the before mask. **Download road-loss mask** saves the missing pixels as a binary PNG.
-
-### Preview possible connections
-
-Enable **Preview gap repair** after extracting roads to compare the road network before and after repair. Orange marks proposed connections. With gap repair enabled, **Plan a route** includes those connections and shows whether the selected route uses one. The repair checks the model's predictions from flipped views to find longer breaks and missing links into intersections. A supplied flood mask blocks proposed links through or immediately beside water. Standard exports contain the original prediction.
-
-## Approach and tech stack
-
-| Stage | Implementation |
-| --- | --- |
-| Data preparation | [Dataset pipeline](agamotto/data/) validates image–mask pairs, groups identical and likely neighboring tiles before splitting, and applies matching rotations and flips during training. |
-| Road segmentation | [PyTorch and torchvision](agamotto/model.py) implement U-Net variants with ImageNet-pretrained ResNet-18 and MobileNetV3-Large encoders. Training uses binary cross-entropy plus soft Dice loss. |
-| Full-image inference | [Image inference](agamotto/tiling.py) restores a single scene's probability map to the input grid or averages overlapping windows for wider areas. It crops away padding and applies the checkpoint threshold once at the original dimensions. |
-| Flood analysis and routing | [Flood processing](agamotto/flood.py) combines the road and water masks with NumPy. [Routing](agamotto/routing.py) removes flooded pixels, thins the remaining mask with scikit-image, and uses A* to find the shortest connected path. SciPy supports the optional gap repair. |
-| Interface and exports | [Streamlit](app.py) handles uploads, previews, and downloads. Pillow reads source images and writes PNGs. The standard upload workflow supports up to 4,096 pixels per side, 8,388,608 pixels per image, and 32 MB per file. |
+> **A predicted route does not establish that a road is passable.** Flood exposure is unknown where a mask is missing. Shadows, obstructions and misalignment can look like road damage. Verify conditions locally before relying on a route.
 
 ## Evaluation
 
-The supplied dataset contains 850 labeled 512 × 512 RGB tiles. The seeded group split uses **680 training, 85 validation, and 85 holdout tiles**. Groups are inferred from duplicate images and matching edges because the tiles lack geographic metadata.
+The dataset contains **850 labeled 512 × 512 tiles**. Of these, 680 were used for training, 85 for validation and 85 for the holdout evaluation. Each tile contributes equally to the mean road intersection over union (IoU) and F1 score.
 
-Both U-Net variants were ranked by mean road intersection-over-union (IoU) over the validation tiles. The table shows each architecture’s best checkpoint and threshold after sweeping probabilities from 0.05 to 0.95.
+| Evaluation set | Mean road IoU | Mean road F1 |
+| --- | ---: | ---: |
+| [Validation](models/road/selection.json) | 48.97% | 64.23% |
+| Holdout | **50.64%** | **66.03%** |
 
-| U-Net encoder | Training run duration | Selected threshold | Validation road IoU | Validation road F1 |
-| --- | ---: | ---: | ---: | ---: |
-| ResNet-18 | 19m 25s | 0.60 | 46.53% | 61.98% |
-| **MobileNetV3-Large** | **16m 44s** | **0.25** | **48.97%** | **64.23%** |
+On an Intel Core i7-13620H laptop using four CPU threads, median inference time was **239 ms per tile**. All 85 validation tiles took under one second each after warm-up. This measures road prediction alone, excluding uploads, overlays and downloads.
 
-Run durations include validation and checkpoint writes on an RTX 3050 Laptop GPU.
+## Tech stack
 
-The selected MobileNetV3-Large checkpoint at epoch 8 scored **50.64% mean road IoU** and **66.03% mean road F1** on the 85 held-out tiles using CPU inference at the frozen threshold of 0.25. Each tile has equal weight. A new training run may select a different checkpoint and threshold.
+| Area | Technologies |
+| --- | --- |
+| Road segmentation | Python, PyTorch, torchvision, U-Net, MobileNetV3-Large |
+| Image processing and mask comparison | NumPy, Pillow |
+| Gap repair and routing | SciPy, scikit-image, road centerline graphs, A* search |
+| Interactive app and image viewer | Streamlit, HTML, CSS, JavaScript |
 
-On the same 23 reviewed gaps in the 85 holdout tiles, the original repair recovered 1 and the expanded repair recovered 11. Across those tiles, the label check confirmed 284 proposed joins from the expanded repair, flagged 12 as false connections, and left 251 unverified. The original repair recorded 52 confirmed, 0 flagged, and 37 unverified joins. These tiles have been used in previous gap-repair checks.
+## Project and team
 
-The selected model took **239.0 ms median**, **397.7 ms at the 95th percentile**, and **429.5 ms for the slowest prediction** across all 85 validation tiles on an Intel Core i7-13620H with four PyTorch CPU threads. The benchmark uses single 512 × 512 tiles after five warm-up calls. All measured predictions finished under one second.
+Built during **Avishkar 2026 · AeroVerse · Project Agamotto**
 
-### Interpreting the results
+🥉 **3rd Place | Team Init to win it**
 
-Routing depends on continuity in the predicted road mask. A missed segment can disconnect a route, and an extra prediction can introduce a connection. An absent mask is treated as dry for the folder workflow, so the flood result depends on the mask coverage you supply. Before-and-after differences can also reflect alignment, lighting, or image quality. Review the source imagery and overlays alongside the results.
-
-## Reproduce training and evaluation
-
-Keep the supplied `ML-M1_road_tiles` folder in the repository root. The preparation command accepts the original nested archive layout or a directory containing `images/` and `masks/`. The first training run downloads the ImageNet encoder weights.
-
-```powershell
-.\.venv\Scripts\python.exe -m agamotto.data
-.\.venv\Scripts\python.exe -m agamotto.train --architecture unet_resnet18 --device auto --epochs 10 --batch-size 4 --output artifacts/resnet18-baseline
-.\.venv\Scripts\python.exe -m agamotto.train --architecture unet_mobilenet_v3_large --device auto --epochs 8 --batch-size 4 --output artifacts/mobilenet-baseline
-.\.venv\Scripts\python.exe -m agamotto.select_model artifacts/resnet18-baseline artifacts/mobilenet-baseline --device auto --top-k 0 --output artifacts/road-model-selection.json
-```
-
-The data command writes `artifacts/data/split.json`. Training writes epoch checkpoints, metrics, and run settings. The selector checks every saved epoch with `--top-k 0` and writes the selected architecture, checkpoint, and threshold to the app’s default report path. Use fresh output paths on repeat runs. Set `--workers 0` for single-process data loading. For GPU training, install compatible CUDA builds of the pinned PyTorch packages.
-
-With the same dataset manifest and checkpoint available, use the following commands to run evaluation and tests.
-
-```powershell
-.\.venv\Scripts\python.exe -m agamotto.evaluate_holdout --source-revision (git rev-parse HEAD) --output artifacts/holdout-run
-.\.venv\Scripts\python.exe -m agamotto.evaluate_repair --output artifacts/repair-run
-.\.venv\Scripts\python.exe -m agamotto.benchmark --device cpu --threads 4 --output artifacts/road-benchmark-cpu.json
-.\.venv\Scripts\python.exe -m unittest discover -s tests
-```
-
-The holdout evaluator writes aggregate and per-tile scores and an example error-map sheet. The repair evaluator reports proposed-link outcomes against the validation labels. The benchmark reports model load, image decoding, and warmed single-tile inference separately, including whether every measured prediction was under one second. Uploads, overlays, and ZIP creation are outside that timing.
+| Team Member | GitHub |
+| --- | --- |
+| Yash Pandey | [@YashPandey-1729](https://github.com/YashPandey-1729) |
+| Shourya Shukla | [@shourya-shukla](https://github.com/shourya-shukla) |
