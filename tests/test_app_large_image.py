@@ -7,8 +7,8 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
-from agamotto.demo import decode_aerial_image, decode_reference_mask, encode_mask_png
-from agamotto.flood import decode_flood_mask
+from reliefroute.demo import decode_aerial_image, decode_reference_mask, encode_mask_png
+from reliefroute.flood import decode_flood_mask
 
 
 def rgb_image(size: tuple[int, int], image_format: str = "PNG") -> bytes:
@@ -33,7 +33,7 @@ class NativeSizeDecoderTest(unittest.TestCase):
     def test_aerial_upload_checks_side_and_area_limits(self):
         with self.assertRaisesRegex(ValueError, "4,096 pixels per side"):
             decode_aerial_image(rgb_image((4097, 24)))
-        with patch("agamotto.demo.MAX_IMAGE_PIXELS", 100):
+        with patch("reliefroute.demo.MAX_IMAGE_PIXELS", 100):
             with self.assertRaisesRegex(ValueError, "100 pixels total"):
                 decode_aerial_image(rgb_image((11, 10)))
 
@@ -63,8 +63,8 @@ class NativeSizeAppTest(unittest.TestCase):
         predictor.predict_image_probabilities.side_effect = predict_image_probabilities
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         with (
-            patch("agamotto.inference.load_predictor", return_value=predictor),
-            patch("agamotto.route_view.show_route_planner") as route_planner,
+            patch("reliefroute.inference.load_predictor", return_value=predictor),
+            patch("reliefroute.route_view.show_route_planner") as route_planner,
             patch.object(
                 DeltaGenerator, "download_button", autospec=True, side_effect=DeltaGenerator.download_button,
             ) as download,
@@ -137,7 +137,7 @@ class NativeSizeAppTest(unittest.TestCase):
 
     def test_zoomable_route_preserves_native_detail_and_maps_display_coordinates(self):
         try:
-            from agamotto.route_view import _draw_route, _native_point
+            from reliefroute.route_view import _draw_route, _native_point
         except ImportError as exc:
             self.skipTest(f"Install requirements-demo.txt for the route preview test ({exc})")
         preview = _draw_route(np.zeros((800, 1920, 3), dtype=np.uint8), [(1440, 200)], None)

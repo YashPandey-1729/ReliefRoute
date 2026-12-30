@@ -7,14 +7,14 @@ from PIL import Image
 
 try:
     import torch
-    from agamotto.routing import build_road_graph, find_route
+    from reliefroute.routing import build_road_graph, find_route
 except ModuleNotFoundError as exc:
     if exc.name not in {"torch", "skimage"}:
         raise
     raise unittest.SkipTest("Install requirements-demo.txt for stitched routing tests") from exc
 
-from agamotto.demo import encode_mask_png
-from agamotto.inference import RoadPredictor
+from reliefroute.demo import encode_mask_png
+from reliefroute.inference import RoadPredictor
 
 
 class StitchedRoutingTest(unittest.TestCase):

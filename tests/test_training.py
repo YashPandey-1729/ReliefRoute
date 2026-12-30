@@ -12,11 +12,11 @@ try:
 except ImportError as exc:
     raise unittest.SkipTest("Install requirements-train.txt for model tests") from exc
 
-from agamotto.data import RoadTileDataset
-from agamotto.losses import BCEDiceLoss
-from agamotto.metrics import road_scores
-from agamotto.model import RoadUNet
-from agamotto.overfit import evaluate, save_previews, select_samples
+from reliefroute.data import RoadTileDataset
+from reliefroute.losses import BCEDiceLoss
+from reliefroute.metrics import road_scores
+from reliefroute.model import RoadUNet
+from reliefroute.overfit import evaluate, save_previews, select_samples
 
 
 class TrainingTest(unittest.TestCase):
@@ -41,7 +41,7 @@ class TrainingTest(unittest.TestCase):
     def test_pretrained_encoder_is_requested_explicitly(self):
         from torchvision.models import ResNet18_Weights, resnet18
 
-        with patch("agamotto.model.resnet18", return_value=resnet18(weights=None)) as factory:
+        with patch("reliefroute.model.resnet18", return_value=resnet18(weights=None)) as factory:
             RoadUNet()
         factory.assert_called_once_with(weights=ResNet18_Weights.IMAGENET1K_V1)
 

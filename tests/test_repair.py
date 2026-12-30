@@ -9,9 +9,9 @@ if any(find_spec(package) is None for package in ("scipy", "skimage")):
 from scipy import ndimage
 from skimage.draw import line
 
-from agamotto.repair import repair_gaps
-from agamotto.repair_experimental import _fragment_pair_supported, _has_probability_ridge, repair_variant
-from agamotto.repair_extended import repair_extended
+from reliefroute.repair import repair_gaps
+from reliefroute.repair_experimental import _fragment_pair_supported, _has_probability_ridge, repair_variant
+from reliefroute.repair_extended import repair_extended
 
 
 class GapRepairTest(unittest.TestCase):

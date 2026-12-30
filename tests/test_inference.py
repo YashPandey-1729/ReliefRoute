@@ -12,8 +12,8 @@ try:
 except ImportError as exc:
     raise unittest.SkipTest("Install requirements-train.txt for inference tests") from exc
 
-from agamotto.data.dataset import IMAGENET_MEAN, IMAGENET_STD, normalize_rgb
-from agamotto.inference import load_predictor
+from reliefroute.data.dataset import IMAGENET_MEAN, IMAGENET_STD, normalize_rgb
+from reliefroute.inference import load_predictor
 
 
 class TinyRoadModel(torch.nn.Module):
@@ -62,7 +62,7 @@ class InferenceTest(unittest.TestCase):
         self.report_path.write_text(json.dumps(self.report), encoding="utf-8")
 
     def load(self):
-        with patch("agamotto.inference.build_model", return_value=self.model) as factory:
+        with patch("reliefroute.inference.build_model", return_value=self.model) as factory:
             predictor = load_predictor(self.report_path, device="cpu")
         factory.assert_called_once_with("unet_mobilenet_v3_large", pretrained=False)
         return predictor
@@ -71,7 +71,7 @@ class InferenceTest(unittest.TestCase):
         image = np.zeros((512, 512, 3), dtype=np.uint8)
         image[:100, :, 0] = 255
         with patch("torch.hub.download_url_to_file", side_effect=AssertionError("No downloads")), \
-             patch("agamotto.inference.torch.load", wraps=torch.load) as loader:
+             patch("reliefroute.inference.torch.load", wraps=torch.load) as loader:
             predictor = self.load()
             with patch.object(self.model, "forward", wraps=self.model.forward) as forward:
                 probabilities = predictor.predict_probabilities(image)
@@ -96,8 +96,8 @@ class InferenceTest(unittest.TestCase):
     def test_legacy_absolute_checkpoint_path_and_auto_cpu(self):
         self.report["winner"]["checkpoint"] = str(self.checkpoint_path)
         self.write_files()
-        with patch("agamotto.inference.torch.cuda.is_available", return_value=False), \
-             patch("agamotto.inference.build_model", return_value=self.model):
+        with patch("reliefroute.inference.torch.cuda.is_available", return_value=False), \
+             patch("reliefroute.inference.build_model", return_value=self.model):
             predictor = load_predictor(self.report_path)
         self.assertEqual(predictor.device.type, "cpu")
         self.assertEqual(predictor.checkpoint_path, self.checkpoint_path)
@@ -109,7 +109,7 @@ class InferenceTest(unittest.TestCase):
             original = self.checkpoint["config"][field]
             self.checkpoint["config"][field] = value
             self.write_files()
-            with self.subTest(field=field), patch("agamotto.inference.build_model") as factory:
+            with self.subTest(field=field), patch("reliefroute.inference.build_model") as factory:
                 with self.assertRaisesRegex(ValueError, message):
                     load_predictor(self.report_path, "cpu")
                 factory.assert_not_called()
@@ -160,7 +160,7 @@ class InferenceTest(unittest.TestCase):
         self.report["winner"]["checkpoint"] = "checkpoints/epoch_008.pt"
         self.checkpoint["model_state_dict"] = {}
         self.write_files()
-        with patch("agamotto.inference.build_model", return_value=self.model):
+        with patch("reliefroute.inference.build_model", return_value=self.model):
             with self.assertRaisesRegex(ValueError, "weights do not match"):
                 load_predictor(self.report_path, "cpu")
 

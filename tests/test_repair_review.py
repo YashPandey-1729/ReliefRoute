@@ -9,8 +9,8 @@ import numpy as np
 if any(find_spec(package) is None for package in ("scipy", "skimage")):
     raise unittest.SkipTest("Install requirements-repair.txt to test reviewed joins")
 
-from agamotto.repair import Bridge, RepairResult
-from agamotto.repair_review import apply_rejections, load_rejections
+from reliefroute.repair import Bridge, RepairResult
+from reliefroute.repair_review import apply_rejections, load_rejections
 
 
 class RepairReviewTest(unittest.TestCase):

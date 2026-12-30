@@ -3,8 +3,8 @@ import unittest
 import numpy as np
 
 try:
-    from agamotto.evaluate_repair import FALSE_CONNECTION, RESTORED, UNVERIFIED, score_connections
-    from agamotto.repair import Bridge
+    from reliefroute.evaluate_repair import FALSE_CONNECTION, RESTORED, UNVERIFIED, score_connections
+    from reliefroute.repair import Bridge
 except ModuleNotFoundError as exc:
     if exc.name not in {"scipy", "skimage", "torch"}:
         raise

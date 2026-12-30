@@ -5,8 +5,8 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
 
-from agamotto.data.catalog import TILE_SIZE
-from agamotto.tiling import resolve_image_scale, stitch_probabilities
+from reliefroute.data.catalog import TILE_SIZE
+from reliefroute.tiling import resolve_image_scale, stitch_probabilities
 
 
 class TilingTest(unittest.TestCase):
@@ -108,7 +108,7 @@ class TilingTest(unittest.TestCase):
             import torch
         except ImportError:
             self.skipTest("Install requirements-train.txt for model inference tests")
-        from agamotto.inference import RoadPredictor
+        from reliefroute.inference import RoadPredictor
 
         predictor = RoadPredictor(torch.nn.Identity(), "test", 0.25, 1, Path("test"), torch.device("cpu"))
         image = np.zeros((TILE_SIZE, 959, 3), dtype=np.uint8)

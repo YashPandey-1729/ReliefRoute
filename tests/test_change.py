@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from agamotto.change import change_overlay, compare_road_masks
+from reliefroute.change import change_overlay, compare_road_masks
 
 
 class RoadChangeTest(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""Score the frozen Agamotto model on the local holdout and render examples."""
+"""Score the frozen ReliefRoute model on the local holdout and render examples."""
 
 import argparse
 import hashlib
@@ -77,7 +77,7 @@ def render_examples(
     except TypeError:  # Pillow 10.0 has no size parameter.
         large = regular = ImageFont.load_default()
     ink = "#152d2d"
-    draw.text((gutter, 14), "Agamotto holdout examples", font=large, fill=ink)
+    draw.text((gutter, 14), "ReliefRoute holdout examples", font=large, fill=ink)
     draw.text((gutter, 52), "Error map   Green = overlap   Red = false positive   Yellow = missed road", font=regular, fill=ink)
     for column, heading in enumerate(("Aerial tile", "Ground truth", "Predicted road mask", "Error map")):
         draw.text((gutter + column * (tile_size + gap), 84), heading, font=regular, fill=ink)

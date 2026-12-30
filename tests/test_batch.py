@@ -5,8 +5,8 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
-from agamotto.batch import export_folder_results, folder_output_names, folder_paths, match_folder_masks
-from agamotto.demo import encode_mask_png
+from reliefroute.batch import export_folder_results, folder_output_names, folder_paths, match_folder_masks
+from reliefroute.demo import encode_mask_png
 
 
 class FolderBatchTest(unittest.TestCase):

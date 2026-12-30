@@ -10,7 +10,7 @@
 ## Starting point
 
 - The bundled MobileNetV3-Large U-Net scored **50.64% road IoU** and **66.03% road F1** on **85 held-out tiles**. [Evaluation results](README.md#evaluation)
-- Gap repair currently proposes short, straight links with geometric and probability checks. The previous validation run confirmed **36 of 71 proposed links** and left **35 unverified**. It did not count missed valid connections, so recall still needs a baseline. [Repair code](agamotto/repair.py) · [Evaluator](agamotto/evaluate_repair.py)
+- Gap repair currently proposes short, straight links with geometric and probability checks. The previous validation run confirmed **36 of 71 proposed links** and left **35 unverified**. It did not count missed valid connections, so recall still needs a baseline. [Repair code](reliefroute/repair.py) · [Evaluator](reliefroute/evaluate_repair.py)
 - The built-in sample displays a reference mask. The deployed sample should run the trained model so a visitor can see an actual prediction without supplying a file. [Streamlit app](app.py)
 
 ## Yash · model quality, gap repair, and routing

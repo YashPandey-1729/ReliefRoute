@@ -7,14 +7,14 @@ try:
 except ImportError as exc:
     raise unittest.SkipTest("Install requirements-train.txt for model tests") from exc
 
-from agamotto.compact_model import COMPACT_ENCODER_WEIGHTS, CompactRoadUNet
+from reliefroute.compact_model import COMPACT_ENCODER_WEIGHTS, CompactRoadUNet
 
 
 class CompactRoadUNetTest(unittest.TestCase):
     def test_pretrained_encoder_request_and_full_resolution_logits(self):
         torch.set_num_threads(min(2, torch.get_num_threads()))
         with patch(
-            "agamotto.compact_model.mobilenet_v3_large",
+            "reliefroute.compact_model.mobilenet_v3_large",
             return_value=mobilenet_v3_large(weights=None),
         ) as factory:
             model = CompactRoadUNet().eval()

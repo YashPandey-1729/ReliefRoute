@@ -4,7 +4,7 @@ from math import sqrt
 import numpy as np
 
 try:
-    from agamotto.routing import build_road_graph, find_route
+    from reliefroute.routing import build_road_graph, find_route
 except ModuleNotFoundError as exc:
     if exc.name != "skimage":
         raise

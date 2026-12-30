@@ -4,7 +4,7 @@ from io import BytesIO
 import numpy as np
 from PIL import Image
 
-from agamotto.flood import decode_flood_mask, flood_overlay, match_flood_masks
+from reliefroute.flood import decode_flood_mask, flood_overlay, match_flood_masks
 
 
 class FloodTest(unittest.TestCase):

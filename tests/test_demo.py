@@ -4,8 +4,8 @@ import unittest
 import numpy as np
 from PIL import Image
 
-from agamotto.data.catalog import TILE_SIZE
-from agamotto.demo import (
+from reliefroute.data.catalog import TILE_SIZE
+from reliefroute.demo import (
     decode_reference_mask,
     decode_tile,
     encode_mask_png,

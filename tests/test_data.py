@@ -7,9 +7,9 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
-from agamotto.data import RoadTileDataset
-from agamotto.data.grouping import EdgeSettings, fingerprint_image, infer_groups
-from agamotto.data.splits import DEFAULT_RATIOS, MANIFEST_VERSION, SPLITS, assign_splits, write_manifest
+from reliefroute.data import RoadTileDataset
+from reliefroute.data.grouping import EdgeSettings, fingerprint_image, infer_groups
+from reliefroute.data.splits import DEFAULT_RATIOS, MANIFEST_VERSION, SPLITS, assign_splits, write_manifest
 
 
 class GroupSplitTest(unittest.TestCase):
@@ -65,7 +65,7 @@ class RoadTileDatasetTest(unittest.TestCase):
             write_manifest(manifest, {"version": MANIFEST_VERSION, "tiles": [row]})
 
             dataset = RoadTileDataset(root, manifest, "train")
-            with patch("agamotto.data.dataset.random.randrange", side_effect=[1, 1]):
+            with patch("reliefroute.data.dataset.random.randrange", side_effect=[1, 1]):
                 sample = dataset[0]
 
         expected = np.flip(np.rot90(road), axis=1)

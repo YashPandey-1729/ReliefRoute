@@ -14,7 +14,7 @@ try:
 except ImportError as exc:
     raise unittest.SkipTest("Install requirements-demo.txt for Streamlit tests") from exc
 
-from agamotto.demo import encode_mask_png
+from reliefroute.demo import encode_mask_png
 
 
 class GapRepairAppTest(unittest.TestCase):
@@ -37,7 +37,7 @@ class GapRepairAppTest(unittest.TestCase):
 
         app_path = Path(__file__).resolve().parents[1] / "app.py"
         with (
-            patch("agamotto.inference.load_predictor", return_value=predictor),
+            patch("reliefroute.inference.load_predictor", return_value=predictor),
             patch.object(
                 DeltaGenerator, "download_button", autospec=True, side_effect=DeltaGenerator.download_button,
             ) as download,

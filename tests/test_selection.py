@@ -13,8 +13,8 @@ try:
 except ImportError as exc:
     raise unittest.SkipTest("Install requirements-train.txt for model selection tests") from exc
 
-from agamotto.data.splits import MANIFEST_VERSION
-from agamotto.select_model import compare_runs, evaluate_thresholds
+from reliefroute.data.splits import MANIFEST_VERSION
+from reliefroute.select_model import compare_runs, evaluate_thresholds
 
 
 class CountingModel(torch.nn.Module):
@@ -75,7 +75,7 @@ class ModelSelectionTest(unittest.TestCase):
                 thresholds=[0.4, 0.6], top_k=1, max_training_seconds=3.0,
             )
 
-            with patch("agamotto.select_model.build_model", side_effect=lambda *_, **__: CountingModel()) as build:
+            with patch("reliefroute.select_model.build_model", side_effect=lambda *_, **__: CountingModel()) as build:
                 report = compare_runs(args)
                 build.assert_called_once_with("unet_resnet18", pretrained=False)
 

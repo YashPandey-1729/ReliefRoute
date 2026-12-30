@@ -9,7 +9,7 @@ from unittest.mock import patch
 import torch
 from PIL import Image
 
-from agamotto.benchmark import run
+from reliefroute.benchmark import run
 
 
 class BenchmarkTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class BenchmarkTests(unittest.TestCase):
                 threads=1, selection=selection, device="cpu", manifest=manifest, data_root=root,
                 split="validation", limit=None, seed=42, warmup=3,
             )
-            with patch("agamotto.benchmark.load_predictor") as load, patch("agamotto.benchmark.torch.set_num_threads"):
+            with patch("reliefroute.benchmark.load_predictor") as load, patch("reliefroute.benchmark.torch.set_num_threads"):
                 predictor = load.return_value
                 predictor.device = torch.device("cpu")
                 predictor.architecture = "test_architecture"

@@ -12,10 +12,10 @@ import numpy as np
 import streamlit as st
 from PIL import Image
 
-from agamotto.batch import export_folder_results, folder_output_names, folder_paths, match_folder_masks
-from agamotto.change import change_overlay, compare_road_masks
-from agamotto.data.catalog import TILE_SIZE
-from agamotto.demo import (
+from reliefroute.batch import export_folder_results, folder_output_names, folder_paths, match_folder_masks
+from reliefroute.change import change_overlay, compare_road_masks
+from reliefroute.data.catalog import TILE_SIZE
+from reliefroute.demo import (
     MAX_IMAGE_PIXELS,
     MAX_IMAGE_SIDE,
     MAX_UPLOAD_MB,
@@ -28,11 +28,11 @@ from agamotto.demo import (
     road_overlay,
     sample_pair,
 )
-from agamotto.flood import decode_flood_mask, flood_overlay, match_flood_masks
-from agamotto.image_viewer import zoom_image
-from agamotto.route_view import show_route_planner
-from agamotto.tiling import ImageScale, resolve_image_scale
-from agamotto.workspace import map_legend, road_legend, sample_scene, show_header
+from reliefroute.flood import decode_flood_mask, flood_overlay, match_flood_masks
+from reliefroute.image_viewer import zoom_image
+from reliefroute.route_view import show_route_planner
+from reliefroute.tiling import ImageScale, resolve_image_scale
+from reliefroute.workspace import map_legend, road_legend, sample_scene, show_header
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DEFAULT_SELECTION = PROJECT_ROOT / "models" / "road" / "selection.json"
@@ -41,20 +41,25 @@ IMAGE_TYPES = ["jpg", "jpeg", "png"]
 SCALE_LABELS = {"auto": "Auto", "single": "One enlarged tile", "native": "Wider area"}
 
 
+def app_setting(name: str, default: str = "") -> str:
+    """Prefer ReliefRoute settings while honoring existing deployment overrides."""
+    return os.environ.get(f"RELIEFROUTE_{name}", os.environ.get(f"AGAMOTTO_{name}", default))
+
+
 @st.cache_resource(show_spinner=False)
 def get_cached_predictor(report_path: Path, device: str):
     """Share the checkpoint across image scales. Each prediction chooses its own scale."""
-    from agamotto.inference import load_predictor
+    from reliefroute.inference import load_predictor
 
     return load_predictor(report_path, device=device)
 
 
 def load_upload_predictor():
     default_report = LOCAL_SELECTION if LOCAL_SELECTION.is_file() else DEFAULT_SELECTION
-    report_path = Path(os.environ.get("AGAMOTTO_SELECTION", str(default_report))).resolve()
+    report_path = Path(app_setting("SELECTION", str(default_report))).resolve()
     try:
         with st.spinner("Loading road extraction model…"):
-            return get_cached_predictor(report_path, os.environ.get("AGAMOTTO_DEVICE", "auto"))
+            return get_cached_predictor(report_path, app_setting("DEVICE", "auto"))
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
         st.error(f"Could not load the road extraction model. {exc}")
         return None
@@ -170,7 +175,7 @@ def show_gap_repairs(
         st.caption("Upload a flood mask to check proposed connections for water.")
 
     probabilities = np.frombuffer(decompress(compressed_probabilities), dtype=np.float32).reshape(mask.shape)
-    from agamotto.repair_extended import repair_evidence, repair_extended
+    from reliefroute.repair_extended import repair_evidence, repair_extended
 
     with st.spinner("Looking for missing road connections…"):
         cached = st.session_state.get("gap_repair_evidence")
@@ -256,7 +261,7 @@ def show_gap_repairs(
 
 def show_divider_comparison(image, mask, probabilities, threshold, *, water=None) -> None:
     try:
-        from agamotto.repair_experimental import repair_variant
+        from reliefroute.repair_experimental import repair_variant
     except ImportError:
         st.error("Install the app dependencies to compare the divider checks.")
         return
@@ -287,7 +292,7 @@ def show_divider_comparison(image, mask, probabilities, threshold, *, water=None
 
 
 def show_local_divider_demo() -> None:
-    from agamotto.data.catalog import resolve_data_root
+    from reliefroute.data.catalog import resolve_data_root
 
     st.title("ReliefRoute divider check")
     st.caption("Live inference on divider regression example tile_0460.")
@@ -411,7 +416,7 @@ def show_uploads(*, directory: bool = False) -> None:
         for index, error in flood_errors.items():
             st.error(f"{tile_names[index]}: {error} Only the binary road mask was exported for this image.")
         st.download_button(
-            "Download all output images", archive, file_name="agamotto_results.zip",
+            "Download all output images", archive, file_name="reliefroute_results.zip",
             mime="application/zip", on_click="ignore",
         )
 
@@ -577,7 +582,7 @@ def show_before_after() -> None:
 
 def main() -> None:
     st.set_page_config(page_title="ReliefRoute | Road mapping", page_icon=":material/route:", layout="wide")
-    if os.environ.get("AGAMOTTO_LOCAL_DEMO") == "1" and st.query_params.get("demo") == "divider":
+    if app_setting("LOCAL_DEMO") == "1" and st.query_params.get("demo") == "divider":
         show_local_divider_demo()
         return
     show_header()
