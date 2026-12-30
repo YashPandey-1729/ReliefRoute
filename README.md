@@ -2,6 +2,8 @@
 
 ReliefRoute turns aerial and satellite images into interactive road maps for disaster relief planning. Compare images taken before and after a disaster, highlight roads that overlap a flood mask, and check whether two points remain connected when you exclude flooded areas.
 
+**[Try the live demo on Streamlit](https://reliefroute-app.streamlit.app/)** and select **Try built-in sample** to run the trained model in your browser.
+
 ![Illustrated aerial view of a village, farmland and a bridge across a winding river](assets/floodplain.jpg)
 
 *The built-in sample uses a 512 × 512 crop from the right side of this AI-generated illustration.*
